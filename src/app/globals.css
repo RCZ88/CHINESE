@@ -1,0 +1,510 @@
+@import "tailwindcss";
+
+/* ============================================================================
+   HANZI LAB — "Warm Stone-Paper Studio" design tokens (Wave-2 visual pass).
+
+   MATERIAL GRAMMAR
+     --canvas  #F2EDE4  warm stone-paper page ground
+     --surface #FDFBF7  crisp ivory study sheets (primary cards)
+     --subtle  #E9E3D7  recessed ink-wash wells (secondary panels)
+     --rail    #ECE6DA  aged nav board
+     --lacquer #1A1D21  deep lacquer-ink hero ribbons (inverts to paper in dark)
+     Elevation: ONE crisp 1px tactile shadow on interactive sheets/buttons
+     (.sheet-tactile); everything else separates via value steps + hairlines.
+
+   ---------------------------------------------------------------------------
+   WAVE-2 CONTRACT CLASSES — other agents build against these. NAMES FROZEN.
+   (color-coded syntax renderer spans; light-mode values, dark auto-tuned)
+     .hl-frame   cinnabar slot — text #B83B32 · pill bg #FDECEB · underline #E6A9A4
+     .hl-slotA   jade slot    — text #1F6454 · pill bg #E2F2ED
+     .hl-slotB   indigo slot — text #2B4D7E · pill bg #E6EEF8
+     .hl-slotC   ochre slot  — text #9C6214 · pill bg #FBF0DC
+     .hl-underline            modifier on any .hl-* → 2px underline bar
+     .hl-underline-frame | .hl-underline-slotA | .hl-underline-slotB |
+     .hl-underline-slotC     standalone/named underline variants
+     .hl-hover                add alongside a .hl-* → intensifies pill bg on :hover
+     .hl-dim                  de-emphasis for non-matching spans while a slot is
+                             focused (opacity .38)
+   The same accents are exposed as Tailwind color utilities via the tokens
+   below: cinnabar/cinnabar-soft, jade/jade-soft, indigo/indigo-soft,
+   ochre/ochre-soft — e.g. `text-jade bg-jade-soft border-indigo/40`.
+
+   ---------------------------------------------------------------------------
+   SHARED UTILITIES (names frozen; all in @layer components so plain Tailwind
+   utilities can still override any single property):
+     .sheet-tactile (+ .sheet-tactile-hover)  micro-elevation for clickable
+                          sheets/cards/buttons — 0 1px 2px rgba(26,29,33,.05)
+     .frame-double  double-hairline framing for featured study cards
+     .divider-classical  hairline—diamond—hairline classical divider (a block
+                    element; colors adapt inside .lacquer via --divider-line/-node)
+     .lacquer       hero ribbon surface (ink in light mode, paper in dark mode)
+     .page-display  display page headers — clamp(26px … 32px), 600, tight leading
+     .hanzi-focal   bold calligraphic Hanzi focal points — clamp(44px … 64px)
+     .micro-label   crisp uppercase tracked micro labels — 11px / .08em
+     .zh-example    Chinese body examples on study surfaces — Noto Serif SC 22–24px
+     .breathe / .breathe-y / .breathe-sm  generous internal padding
+     .seal-carved   inset carved ring for seal badges (tracks currentColor)
+   New color tokens for other agents: `bg-lacquer`, `text-lacquer-ink`.
+   ========================================================================= */
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  /* Light mode — "Warm Stone-Paper Studio" */
+  --canvas: #f2ede4;
+  --surface: #fdfbf7;
+  --rail: #ece6da;
+  --subtle: #e9e3d7;
+  --inspector: #f7f3ea;
+  --hairline: #ded4c4;
+  --strong: #c3b8a4;
+  --ink: #1a1d21; /* deep lacquer ink — never #000000 */
+  --ink-2: #59554b;
+  --ink-3: #8a867a;
+
+  /* Hero ribbons: lacquer-ink panel in light mode… */
+  --lacquer: #1a1d21;
+  --lacquer-ink: #fdfbf7;
+
+  /* Learner-state & accent semantics (universal across all 12 views) —
+     Wave-2 contract palette (values are the contract; names are frozen) */
+  --cinnabar: #b83b32; /* primary action / due / low-confidence — ≤5% of screen area */
+  --cinnabar-soft: #fdeceb;
+  --jade: #1f6454; /* mastered / verified */
+  --jade-soft: #e2f2ed;
+  --ochre: #9c6214; /* learning / encountered */
+  --ochre-soft: #fbf0dc;
+  --indigo: #2b4d7e; /* new / unseen */
+  --indigo-soft: #e6eef8;
+}
+
+.dark {
+  /* Dark mode — "Inkstone" (warmed to sit with the paper-warm light side) */
+  --canvas: #161715;
+  --surface: #201f1c;
+  --rail: #121211;
+  --subtle: #1a1917;
+  --inspector: #1c1b18;
+  --hairline: #2e2c27;
+  --strong: #3c3a34;
+  --ink: #ece9e2;
+  --ink-2: #a8a49a;
+  --ink-3: #716e66;
+
+  /* …and a sheet of ivory paper on the night desk */
+  --lacquer: #ece7db;
+  --lacquer-ink: #1a1d21;
+
+  --cinnabar: #d9534a;
+  --cinnabar-soft: #2a1d1b;
+  --jade: #4ca38c;
+  --jade-soft: #1c2a26;
+  --ochre: #d49b4b;
+  --ochre-soft: #2a2318;
+  --indigo: #6e8eb8;
+  --indigo-soft: #1b222b;
+}
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-rail: var(--rail);
+  --color-subtle: var(--subtle);
+  --color-inspector: var(--inspector);
+  --color-hairline: var(--hairline);
+  --color-strong: var(--strong);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-cinnabar: var(--cinnabar);
+  --color-cinnabar-soft: var(--cinnabar-soft);
+  --color-jade: var(--jade);
+  --color-jade-soft: var(--jade-soft);
+  --color-ochre: var(--ochre);
+  --color-ochre-soft: var(--ochre-soft);
+  --color-indigo: var(--indigo);
+  --color-indigo-soft: var(--indigo-soft);
+  --color-lacquer: var(--lacquer);
+  --color-lacquer-ink: var(--lacquer-ink);
+
+  --font-hanzi: var(--font-noto-serif-sc), "Songti SC", "STSong", "SimSun", serif;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, "SFMono-Regular", monospace;
+
+  --radius-card: 4px;
+  --radius-chip: 2px;
+
+  --text-hanzi-reader: 22px;
+  --leading-hanzi-reader: 2.25;
+}
+
+html {
+  font-size: 16px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--strong) transparent;
+}
+
+body {
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  border-color: var(--hairline);
+}
+
+/* Visible focus rings on all interactive controls (WCAG) */
+:focus-visible {
+  outline: 2px solid var(--indigo);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+.dark :focus-visible {
+  outline-color: var(--indigo);
+}
+
+::selection {
+  background: var(--indigo-soft);
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--strong);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ---------------------------------------------------------------------------
+   Reader ruby pinyin — generous line-height (2.25) keeps ruby from colliding
+   --------------------------------------------------------------------------- */
+.hanzi-reader {
+  font-family: var(--font-noto-serif-sc), "Songti SC", "STSong", "SimSun", serif;
+  font-size: 22px;
+  line-height: 2.25;
+  font-weight: 400;
+}
+.ruby-word {
+  display: inline-block;
+  text-align: center;
+  border-radius: 2px;
+  padding: 0 1px;
+  cursor: pointer;
+}
+.ruby-word > rt {
+  font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1;
+  color: var(--ink-2);
+  letter-spacing: 0.02em;
+  transform: translateY(-1px);
+  padding-bottom: 2px;
+}
+.ruby-word.is-selected {
+  background: var(--indigo-soft);
+}
+
+/* ---------------------------------------------------------------------------
+   Tian-Zi-Ge calligraphy frame — 1px solid outer, 1px dashed guides
+   --------------------------------------------------------------------------- */
+.tianzige {
+  position: relative;
+  border: 1px solid var(--strong);
+  background: var(--surface);
+}
+.tianzige-guides::before,
+.tianzige-guides::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.tianzige-guides::before {
+  background-image:
+    linear-gradient(to right, transparent calc(50% - 0.5px), var(--hairline) calc(50% - 0.5px), var(--hairline) calc(50% + 0.5px), transparent calc(50% + 0.5px)),
+    linear-gradient(to bottom, transparent calc(50% - 0.5px), var(--hairline) calc(50% - 0.5px), var(--hairline) calc(50% + 0.5px), transparent calc(50% + 0.5px));
+}
+.tianzige-guides::after {
+  background-image:
+    linear-gradient(45deg, transparent calc(50% - 0.5px), var(--hairline) calc(50% - 0.5px), var(--hairline) calc(50% + 0.5px), transparent calc(50% + 0.5px)),
+    linear-gradient(-45deg, transparent calc(50% - 0.5px), var(--hairline) calc(50% - 0.5px), var(--hairline) calc(50% + 0.5px), transparent calc(50% + 0.5px));
+  opacity: 0.55;
+}
+
+/* ---------------------------------------------------------------------------
+   Focal study stages — double-hairline frame + 8px Kuilong corner ticks (20%)
+   (.focal-frame kept for legacy call sites; .frame-double is the Wave-2 name)
+   --------------------------------------------------------------------------- */
+.focal-frame {
+  position: relative;
+  border: 1px solid var(--strong);
+}
+.focal-frame::before {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border: 1px solid var(--hairline);
+  pointer-events: none;
+}
+.corner-ticks::before,
+.corner-ticks::after {
+  content: "";
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-color: var(--ink);
+  opacity: 0.2;
+  pointer-events: none;
+}
+.corner-ticks::before {
+  top: -1px;
+  left: -1px;
+  border-top: 1px solid;
+  border-left: 1px solid;
+  border-color: currentColor;
+}
+.corner-ticks::after {
+  bottom: -1px;
+  right: -1px;
+  border-bottom: 1px solid;
+  border-right: 1px solid;
+  border-color: currentColor;
+}
+
+/* Keyboard keycap badge */
+.keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  font-family: var(--font-jetbrains-mono), ui-monospace, monospace;
+  font-size: 11px;
+  color: var(--ink-2);
+  background: var(--subtle);
+  border: 1px solid var(--hairline);
+  border-bottom-width: 2px;
+  border-radius: 2px;
+}
+
+/* Hairline skeleton — subtle, honest loading states */
+.skeleton {
+  background: linear-gradient(90deg, var(--subtle) 25%, var(--rail) 50%, var(--subtle) 75%);
+  background-size: 200% 100%;
+  animation: skeleton-wave 1.6s ease infinite;
+}
+@keyframes skeleton-wave {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* Drawer / sheet transitions — crisp, no layout bounce */
+.drawer-enter {
+  transition: transform 180ms cubic-bezier(0.2, 0, 0, 1);
+}
+.state-change {
+  transition: all 100ms ease-out;
+}
+
+/* Seal badge micro-typography (used by SealBadge primitive) */
+.seal-label {
+  font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* Writing canvas must never scroll-hijack */
+.hw-canvas {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* ===========================================================================
+   WAVE-2 MATERIALITY, TYPOGRAPHY & CONTRACT CLASSES
+   (in @layer components → plain Tailwind utilities may override single props)
+   =========================================================================== */
+@layer components {
+
+  /* --- micro-elevation for interactive sheets/buttons --------------------- */
+  .sheet-tactile {
+    box-shadow: 0 1px 2px rgba(26, 29, 33, 0.05);
+  }
+  .dark .sheet-tactile {
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  }
+  .sheet-tactile-hover {
+    box-shadow: 0 1px 2px rgba(26, 29, 33, 0.05);
+    transition: box-shadow 140ms ease-out;
+  }
+  .sheet-tactile-hover:hover {
+    box-shadow: 0 2px 8px rgba(26, 29, 33, 0.1);
+  }
+  .dark .sheet-tactile-hover {
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  }
+  .dark .sheet-tactile-hover:hover {
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
+  }
+
+  /* --- classical framing & dividers ---------------------------------------- */
+  .frame-double {
+    position: relative;
+    border: 1px solid var(--strong);
+  }
+  .frame-double::after {
+    content: "";
+    position: absolute;
+    inset: 3px;
+    border: 1px solid var(--hairline);
+    pointer-events: none;
+  }
+
+  /* hairline — diamond — hairline; works on any block element (<div>/<hr>).
+     Set --divider-line / --divider-node to recolor (e.g. inside .lacquer). */
+  .divider-classical {
+    border: 0;
+    height: 9px;
+    position: relative;
+    background:
+      linear-gradient(var(--divider-line, var(--hairline)), var(--divider-line, var(--hairline))) left center / calc(50% - 12px) 1px no-repeat,
+      linear-gradient(var(--divider-line, var(--hairline)), var(--divider-line, var(--hairline))) right center / calc(50% - 12px) 1px no-repeat;
+  }
+  .divider-classical::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 5px;
+    height: 5px;
+    transform: translate(-50%, -50%) rotate(45deg);
+    border: 1px solid var(--divider-node, var(--strong));
+    pointer-events: none;
+  }
+
+  /* --- lacquer hero ribbons (ink panel in light, paper inversion in dark) - */
+  .lacquer {
+    background: var(--lacquer);
+    color: var(--lacquer-ink);
+    --divider-line: rgba(253, 251, 247, 0.24);
+    --divider-node: rgba(253, 251, 247, 0.45);
+  }
+  .dark .lacquer {
+    --divider-line: rgba(26, 29, 33, 0.24);
+    --divider-node: rgba(26, 29, 33, 0.45);
+  }
+
+  /* --- typography scale ---------------------------------------------------- */
+  .page-display {
+    font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+    font-size: clamp(26px, 22px + 1.6vw, 32px);
+    font-weight: 600;
+    line-height: 1.12;
+    letter-spacing: -0.012em;
+  }
+  .hanzi-focal {
+    font-family: var(--font-noto-serif-sc), "Songti SC", "STSong", "SimSun", serif;
+    font-size: clamp(44px, 36px + 4vw, 64px);
+    font-weight: 600;
+    line-height: 1.05;
+  }
+  .micro-label {
+    font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .zh-example {
+    font-family: var(--font-noto-serif-sc), "Songti SC", "STSong", "SimSun", serif;
+    font-size: clamp(22px, 21px + 0.5vw, 24px);
+    line-height: 1.9;
+    font-weight: 400;
+  }
+
+  /* --- generous internal breathing room ------------------------------------ */
+  .breathe { padding: clamp(20px, 16px + 1.6vw, 32px); }
+  .breathe-y { padding-block: clamp(20px, 16px + 1.6vw, 32px); }
+  .breathe-sm { padding: clamp(16px, 14px + 0.6vw, 22px); }
+
+  /* --- carved seal ring (SealBadge & stamps) ------------------------------- */
+  .seal-carved {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 30%, transparent);
+  }
+
+  /* --- WAVE-2 SYNTAX-RENDERER CONTRACT --------------------------------------
+     Soft pill background + slot-colored text. Combine with:
+       .hl-underline      → 2px underline bar (uses the slot's line color)
+       .hl-hover           → intensifies the pill background on :hover
+       .hl-dim             → de-emphasis for non-matching spans (opacity .38)
+     The named .hl-underline-<slot> classes may be used standalone or as the
+     underline variant of the matching slot class. */
+  .hl-frame,
+  .hl-slotA,
+  .hl-slotB,
+  .hl-slotC {
+    display: inline;
+    padding: 1px 3px;
+    border-radius: 2px;
+    transition: background-color 120ms ease-out, opacity 120ms ease-out;
+  }
+  .hl-frame {
+    color: var(--cinnabar);          /* #B83B32 */
+    background: var(--cinnabar-soft); /* #FDECEB */
+    --hl-line: #e6a9a4;              /* cinnabar underline */
+    --hl-bg-hover: #f9d8d4;          /* intensified pill */
+  }
+  .hl-slotA {
+    color: var(--jade);              /* #1F6454 */
+    background: var(--jade-soft);   /* #E2F2ED */
+    --hl-line: #a5c9ba;
+    --hl-bg-hover: #cde8dd;
+  }
+  .hl-slotB {
+    color: var(--indigo);            /* #2B4D7E */
+    background: var(--indigo-soft); /* #E6EEF8 */
+    --hl-line: #a8bcda;
+    --hl-bg-hover: #cbdff1;
+  }
+  .hl-slotC {
+    color: var(--ochre);             /* #9C6214 */
+    background: var(--ochre-soft); /* #FBF0DC */
+    --hl-line: #dcc182;
+    --hl-bg-hover: #f3e1ba;
+  }
+
+  .hl-underline {
+    box-shadow: inset 0 -2px 0 var(--hl-line, var(--hairline));
+  }
+  .hl-underline-frame { --hl-line: #e6a9a4; box-shadow: inset 0 -2px 0 var(--hl-line, #e6a9a4); }
+  .hl-underline-slotA { --hl-line: #a5c9ba; box-shadow: inset 0 -2px 0 var(--hl-line, #a5c9ba); }
+  .hl-underline-slotB { --hl-line: #a8bcda; box-shadow: inset 0 -2px 0 var(--hl-line, #a8bcda); }
+  .hl-underline-slotC { --hl-line: #dcc182; box-shadow: inset 0 -2px 0 var(--hl-line, #dcc182); }
+
+  .hl-hover { cursor: pointer; }
+  .hl-hover:hover { background: var(--hl-bg-hover, var(--subtle)); }
+
+  .hl-dim { opacity: 0.38; }
+
+  /* dark-mode tuning of the contract internals */
+  .dark .hl-frame { --hl-line: #7a4038; --hl-bg-hover: #3a2521; }
+  .dark .hl-slotA { --hl-line: #3a5b4e; --hl-bg-hover: #22352e; }
+  .dark .hl-slotB { --hl-line: #33465f; --hl-bg-hover: #243247; }
+  .dark .hl-slotC { --hl-line: #57421f; --hl-bg-hover: #3a2f18; }
+  .dark .hl-underline-frame { --hl-line: #7a4038; box-shadow: inset 0 -2px 0 var(--hl-line, #7a4038); }
+  .dark .hl-underline-slotA { --hl-line: #3a5b4e; box-shadow: inset 0 -2px 0 var(--hl-line, #3a5b4e); }
+  .dark .hl-underline-slotB { --hl-line: #33465f; box-shadow: inset 0 -2px 0 var(--hl-line, #33465f); }
+  .dark .hl-underline-slotC { --hl-line: #57421f; box-shadow: inset 0 -2px 0 var(--hl-line, #57421f); }
+}
