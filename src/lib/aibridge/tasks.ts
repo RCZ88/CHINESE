@@ -8,11 +8,17 @@
  * mutation, ever.
  */
 import { z } from 'zod';
+import { ulid } from 'ulid';
 import { lessonSchema } from '../lessons/schema';
+import { lessonV2Schema } from '../lessons/v2/schema';
+import { buildGenerationSpecV2 } from '../lessons/v2/genspec-v2';
 import { buildGenerationSpec, LESSON_GEN_SPEC_VERSION } from '../lessons/genspec';
 import { speakingPracticeSchema } from '../speech/practice';
 import { DIMENSIONS } from '../domain/types';
-import type { AiTaskType, CompiledBridgePrompt, LearnerContextPacket, TaskRequest } from './types';
+import type { TutorPlanRow } from '../domain/types';
+import { tutorPlanSchema } from '../planner/types';
+import type { TutorPlan } from '../planner/types';
+import type { AiActionBatch, AiTaskType, AiTransport, CompiledBridgePrompt, LearnerContextPacket, TaskRequest } from './types';
 
 // ---------------------------------------------------------------------------
 // Task output schemas (Zod v4, strict)
@@ -268,8 +274,15 @@ export const notesOrganizeSchema = z.object({
 /** 'note-lesson' — a full lesson built from the learner's notes (the lesson contract, unchanged). */
 export const noteLessonSchema = lessonSchema;
 
+/** 'tutor-plan' (V4 planner pass) — a validated TutorPlan: the interpretation
+ *  of a raw learner request (intent/depth/destination/topic keys/…). Staging
+ *  it lets the learner inspect the interpretation before any lesson is built
+ *  from it; apply persists it to db.tutorPlans (status 'interpreted'). */
+export const tutorPlanTaskSchema = tutorPlanSchema;
+
 export const TASK_SCHEMAS: Record<AiTaskType, z.ZodTypeAny> = {
   lesson: lessonSchema,
+  'lesson-v2': lessonV2Schema,
   'dynamic-exam': dynamicExamSchema,
   'curriculum-grouping': curriculumGroupingSchema,
   'exercise-feedback': exerciseFeedbackSchema,
@@ -280,6 +293,7 @@ export const TASK_SCHEMAS: Record<AiTaskType, z.ZodTypeAny> = {
   'hsk-assignment': hskAssignmentSchema,
   'notes-organize': notesOrganizeSchema,
   'note-lesson': noteLessonSchema,
+  'tutor-plan': tutorPlanTaskSchema,
 };
 
 export function parseTaskArtifact(task: AiTaskType, input: unknown): { ok: boolean; data?: unknown; issues: string[] } {
@@ -301,6 +315,10 @@ export function jsonContractFor(task: AiTaskType): string {
       // THE single versioned generation contract (lib/lessons/genspec.ts) —
       // shared with /api/ai/generate and the session handoff. Never a second copy.
       return buildGenerationSpec();
+    case 'lesson-v2':
+      // The V2 flexible-content contract (sections + 27 new block kinds) —
+      // the AI chooses representations per concept. Shared source of truth.
+      return buildGenerationSpecV2();
     case 'dynamic-exam':
       return `Return ONLY one JSON object:
 { "id": string, "title": string, "blueprint": "hsk-mock"|"weakness-checkpoint"|"module-checkpoint",
@@ -381,6 +399,27 @@ Constraints: every itemKey/noteId must come from the provided note list — neve
       return `${buildGenerationSpec()}
 
 NOTES-SOURCE ADDENDUM: this lesson is built FROM the learner's notes (excerpts in the LEARNER CONTEXT PACKET). Use their actual examples, words and grammar observations as source material; the STRUCTURE-FIRST, DO-NOT-RETEACH and MANDATORY LESSON SECTIONS contracts above still apply unchanged; prefer structures that appear repeatedly across their notes.`;
+    case 'tutor-plan':
+      return `Return ONLY one JSON object — a TutorPlan (the interpretation of the learner request in the task parameters):
+{ "schemaVersion": 1,
+  "intent": one of [vocab-question | grammar-explanation | synonym-comparison | pronunciation-question | translation | sentence-correction | source-analysis | general-question | quick-practice | targeted-revision | single-lesson | masterclass | chapter | curriculum-plan | continue-previous | conversation-practice | mixed-language],
+  "teachingMode": one of [auto | concise | masterclass | comparison | practical-examples | conversation | technical | writing-clinic | pronunciation | source-based],
+  "depth": one of [quick-answer | explanation | activity | lesson | multi-lesson | chapter],
+  "objective": string (one sentence: what the learner will be able to DO),
+  "rationale": string (why this depth/format — shown to the learner),
+  "topicKeys": string[] (1-12 — the actual words/structures/topics from the request),
+  "targetVocab": [ { "word": string, "pinyin": string, "meaning": string } ] (max 24),
+  "grammarStructures": string[] (max 12, pattern names like "对…来说 frame"),
+  "relevantKnowledge": [ { "type": "character"|"word"|"grammar"|"lesson"|"chapter", "key": string, "why": string } ] (max 12),
+  "curriculumDestination": { "placement": "inline"|"library"|"new-chapter", "newChapterTitle"?: string, "chapterId"?: string, "sectionId"?: string },
+  "prerequisiteLessonIds": string[] (max 12), "continuationOf": string[] (max 6, lesson ids only from the packet),
+  "avoidReteaching": string[] (max 60 — echo the known/mastered material from the packet),
+  "presentationHints": one or more of [core-intuition | grammar-rule | word-definition | vocab-cards | character-anatomy | word-order-formula | word-order-transformer | contrast-table | common-mistakes | worked-example | annotated-sentence | segmentation-view | char-family | collocations | separable-verb | synonym-comparison | sentence-tree | morph-transforms | dialogue | mini-story | passage | bilingual-paragraph | comprehension-questions | exercise | flow-diagram | timeline | expandable-comparison | tabbed-explanation | concept-map | draggable-order | char-sequence-demo | tone-contour | handwriting-exercise | reference-audio | knowledge-link] (max 12),
+  "practiceModalities": one or more of [mcq | cloze | sentence-order | translation | grammar-correction | free-writing | listening | speaking | handwriting | tone-discrimination] (max 10),
+  "dimensions": one or more of [overall | recognition | meaning | pinyin | tones | listening | pronunciation | handwriting | reading | grammar | production] (max 6),
+  "practiceSpecs": [ { "kind": "weak-vocab"|"mistakes"|"tones"|"grammar"|"mixed-review"|"production"|"listening"|"reading"|"handwriting", "title": string, "length": number 3-40, "focusKeys"?: string[] } ] (max 4 — only when depth === "activity" or the intent is revision),
+  "chapterOutline": [ { "title": string, "summary": string, "objectives": string[] (max 6), "targetVocab": string[] (max 16), "grammarStructures": string[] (max 6) } ] (2-12 sections — ONLY when depth === "chapter") }
+Constraints: interpret honestly — a narrow question is NEVER a full lesson (depth "explanation"/"quick-answer", placement "inline"); pick topicKeys from the actual Chinese words/English topic terms in the request; avoidReteaching echoes the packet exclusion lists; chapterOutline is REQUIRED when depth === "chapter"; never invent lesson ids — continuationOf uses only packet ids.`;
   }
 }
 
@@ -439,7 +478,7 @@ export function compileBridgePrompt(req: TaskRequest): CompiledBridgePrompt {
   // Structure-formula pass: lesson-family tasks carry the learner's explicit
   // DO-NOT-RETEACH exclusion list right next to the structure-first contract
   // (which lives in the OUTPUT CONTRACT section — one source of truth).
-  if (req.task === 'lesson' || req.task === 'note-lesson') {
+  if (req.task === 'lesson' || req.task === 'lesson-v2' || req.task === 'note-lesson') {
     lines.push('');
     lines.push('## DO-NOT-RETEACH EXCLUSION LIST (this learner, from the context packet)');
     const mastered = req.context.masteredGrammar ?? [];
@@ -455,6 +494,17 @@ export function compileBridgePrompt(req: TaskRequest): CompiledBridgePrompt {
       lines.push(`- Verified-known words (NOT teaching targets; may scaffold examples): ${knownWords.slice(0, 80).join('、')}`);
     }
     lines.push('- The OUTPUT CONTRACT below spells out the full DO-NOT-RETEACH exclusion contract and the STRUCTURE-FIRST REQUIREMENT.');
+  }
+  // V4 planner pass: the tutor-plan prompt carries the raw learner request
+  // front and center so the interpreter sees exactly what was typed.
+  if (req.task === 'tutor-plan') {
+    const raw = typeof req.params?.request === 'string' ? (req.params.request as string) : '';
+    lines.push('');
+    lines.push('## RAW LEARNER REQUEST');
+    lines.push('"""');
+    lines.push(raw || '(see TASK PARAMETERS — the request to interpret)');
+    lines.push('"""');
+    lines.push('Interpret the request above into the TutorPlan OUTPUT CONTRACT below. Extract the Chinese runs and English topic terms, pick the intent honestly (a narrow question is NEVER a full lesson), and respect the DO-NOT-RETEACH exclusion lists in the packet.');
   }
   lines.push('');
   lines.push('## OUTPUT CONTRACT');
@@ -485,6 +535,21 @@ export function diffForTask(task: AiTaskType, artifact: unknown): { summary: str
         additions: [
           `+1 draft lesson (${a.blocks?.length ?? 0} blocks, ${(a.targetVocab?.length ?? 0)} target vocab)`,
           `Blocks: ${(a.blocks ?? []).map((b) => (b as { type: string }).type).join(', ')}`,
+        ],
+        changes: [],
+        deletions: [],
+      };
+    }
+    case 'lesson-v2': {
+      const a = artifact as { title: string; sections: { blocks: unknown[]; sections?: { blocks: unknown[] }[] }[]; targetVocab?: unknown[] };
+      const count = (a.sections ?? []).reduce(
+        (n, s) => n + (s.blocks?.length ?? 0) + (s.sections ?? []).reduce((m, ss) => m + (ss.blocks?.length ?? 0), 0),
+        0,
+      );
+      return {
+        summary: `Draft V2 lesson "${a.title}" — ${a.sections?.length ?? 0} sections, ${count} blocks`,
+        additions: [
+          `+1 draft V2 lesson (${a.sections?.length ?? 0} sections, ${count} blocks, ${a.targetVocab?.length ?? 0} target vocab)`,
         ],
         changes: [],
         deletions: [],
@@ -625,5 +690,114 @@ export function diffForTask(task: AiTaskType, artifact: unknown): { summary: str
         deletions: [],
       };
     }
+    case 'tutor-plan': {
+      const a = artifact as TutorPlan;
+      return {
+        summary: `Tutor plan — ${a.intent} (${a.depth}, ${a.curriculumDestination.placement})`,
+        additions: [
+          `+1 interpreted plan (intent: ${a.intent}, depth: ${a.depth}, placement: ${a.curriculumDestination.placement})`,
+          `Topic keys: ${a.topicKeys.join('、')}`,
+          ...(a.targetVocab.length ? [`Targets: ${a.targetVocab.map((v) => v.word).join('、')}`] : []),
+          ...(a.avoidReteaching.length ? [`Excludes (already known): ${a.avoidReteaching.slice(0, 12).join('、')}`] : []),
+          ...(a.chapterOutline?.length ? [`Chapter outline: ${a.chapterOutline.map((s) => s.title).join(' / ')}`] : []),
+        ],
+        changes: [],
+        deletions: [],
+      };
+    }
   }
+}
+
+// ---------------------------------------------------------------------------
+// V4 planner pass — 'tutor-plan' intent label + two-phase apply (Stream A)
+// ---------------------------------------------------------------------------
+
+/** The intent label for the tutor-plan task (TaskRequest.intent / drawer copy). */
+export const TUTOR_PLAN_INTENT = 'Interpret the learner\u2019s raw request into a TutorPlan learning plan';
+
+export type ApplyTutorPlanResult = {
+  ok: boolean;
+  /** the undoable action batch (persisted to db.aiActions) */
+  batch?: AiActionBatch;
+  /** id of the persisted TutorPlanRow */
+  planId?: string;
+  error?: string;
+  issues: string[];
+};
+
+/**
+ * Phase-2 apply for the 'tutor-plan' task: persists a validated TutorPlan as a
+ * TutorPlanRow in db.tutorPlans with status 'interpreted' (the caller advances
+ * the status later), records an undoable AiActionBatch following the existing
+ * staged-changeset pattern — additive row + delete-row inverse op, no hard
+ * deletes elsewhere, no learner-state mutation.
+ *
+ * db/audit are imported lazily so importing this module server-side (the
+ * /api/ai/task route) never instantiates the client-only Dexie singleton.
+ */
+export async function applyTutorPlan(
+  artifact: unknown,
+  meta: { requestText?: string; transport?: AiTransport } = {},
+): Promise<ApplyTutorPlanResult> {
+  const parsed = parseTaskArtifact('tutor-plan', artifact);
+  if (!parsed.ok) return { ok: false, error: 'validation_failed', issues: parsed.issues };
+  const plan = parsed.data as TutorPlan;
+  const now = Date.now();
+  const planId = `tutorplan_${ulid().toLowerCase()}`;
+  // requestText fallback: the plan's objective is an honest one-line
+  // paraphrase of the request when the raw text is not available
+  const row: TutorPlanRow = {
+    id: planId,
+    requestText: meta.requestText ?? plan.objective,
+    intent: plan.intent,
+    teachingMode: plan.teachingMode,
+    plan,
+    status: 'interpreted',
+    createdAt: now,
+    updatedAt: now,
+  };
+  const batch: AiActionBatch = {
+    id: ulid(),
+    mutationBatchId: ulid(),
+    task: 'tutor-plan',
+    transport: meta.transport ?? 'manual',
+    summary: `Interpreted tutor request — ${plan.intent} (${plan.depth}, ${plan.curriculumDestination.placement})`,
+    appliedAt: now,
+    undone: false,
+    undoOps: [{ op: 'delete-row', table: 'tutorPlans', id: planId }],
+  };
+  try {
+    const [{ db }, { recordAudit }] = await Promise.all([import('../db/db'), import('../audit/audit')]);
+    await db.tutorPlans.put(row);
+    await db.aiActions.put(batch);
+    await recordAudit({
+      actor: meta.transport === 'mcp' ? 'system' : 'user',
+      category: 'lesson',
+      action: 'ai-changeset-applied',
+      subject: `tutor-plan:${planId}`,
+      detail: `Applied tutor plan — ${batch.summary}. Batch ${batch.mutationBatchId} reversible via 1-click undo.`,
+      payload: { batchId: batch.mutationBatchId, additions: 1 },
+    });
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : 'db write failed', issues: [] };
+  }
+  return { ok: true, batch, planId, issues: [] };
+}
+
+/**
+ * Stage → approve wiring for staged tutor-plan changesets: applies the staged
+ * artifact via applyTutorPlan and marks the changeset applied. Drop-in for the
+ * generic approve flow — same shape as applyChangeset's results.
+ */
+export async function applyTutorPlanChangeset(
+  changesetId: string,
+  meta: { requestText?: string } = {},
+): Promise<{ ok: boolean; batchId?: string; planId?: string; error?: string }> {
+  const { db } = await import('../db/db');
+  const cs = await db.stagedChangesets.get(changesetId);
+  if (!cs || cs.status !== 'pending') return { ok: false, error: 'not_pending' };
+  const out = await applyTutorPlan(cs.artifact, { ...meta, transport: cs.transport });
+  if (!out.ok) return { ok: false, error: out.error };
+  await db.stagedChangesets.update(changesetId, { status: 'applied' });
+  return { ok: true, batchId: out.batch?.id, planId: out.planId };
 }

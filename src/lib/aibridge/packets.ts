@@ -303,3 +303,26 @@ export async function buildNoteLessonPacket(opts: PacketOpts & { documentId?: st
     focus: opts.focus ?? 'Build a full lesson from the learner\u2019s notes (source material in the packet + task parameters).',
   };
 }
+
+/** tutor-plan (V4 planner pass) — interpret a raw learner request into a
+ *  TutorPlan. Known vocab + weak items + mastered grammar + recent lesson
+ *  titles reuse the bounded helpers above so the interpreter (provider or
+ *  manual) sees exactly what the lesson prompt would see. */
+export async function buildTutorPlanPacket(request: string, opts: PacketOpts = {}): Promise<LearnerContextPacket> {
+  const [level, knownVocab, weakItems, masteredGrammar, priorLessonSummaries] = await Promise.all([
+    levelFromDb(opts.level),
+    knownVocabFromDb(),
+    weakItemsFromDb(),
+    masteredGrammarFromDb(),
+    priorLessonSummariesFromDb(),
+  ]);
+  return {
+    version: 2,
+    level,
+    knownVocab,
+    weakItems,
+    masteredGrammar,
+    priorLessonSummaries,
+    focus: opts.focus ?? `Interpret the raw learner request below into a TutorPlan: "${request.slice(0, 200)}"`,
+  };
+}

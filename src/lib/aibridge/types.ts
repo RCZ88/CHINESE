@@ -12,9 +12,11 @@ import type { NoteRow } from '../domain/types';
 
 /** The unified AI task types (speaking-practice added in the refinement pass;
  *  passage-analysis / word-enrichment / hsk-assignment / notes-organize /
- *  note-lesson added in the structure-formula pass). */
+ *  note-lesson added in the structure-formula pass; tutor-plan added in the
+ *  V4 planner pass). */
 export type AiTaskType =
   | 'lesson'
+  | 'lesson-v2'
   | 'dynamic-exam'
   | 'curriculum-grouping'
   | 'exercise-feedback'
@@ -24,7 +26,8 @@ export type AiTaskType =
   | 'word-enrichment'
   | 'hsk-assignment'
   | 'notes-organize'
-  | 'note-lesson';
+  | 'note-lesson'
+  | 'tutor-plan';
 
 export type AiTransport = 'manual' | 'api' | 'mcp';
 
@@ -100,7 +103,7 @@ export type StagedChangeset = {
 
 /** Inverse operations for the 1-click undo ledger (expansion §1.2.3). */
 export type UndoOp =
-  | { op: 'delete-row'; table: 'lessons' | 'examRuns' | 'speakingExercises' | 'extractions'; id: string }
+  | { op: 'delete-row'; table: 'lessons' | 'examRuns' | 'speakingExercises' | 'extractions' | 'tutorPlans'; id: string }
   | { op: 'restore-meta'; key: string; before: unknown }
   | { op: 'append-events'; events: unknown[] }
   /** notes-organize: markdown appended to a note body — undo restores the
@@ -130,3 +133,7 @@ export const STRUCTURE_FORMULA_TASKS = [
   'notes-organize',
   'note-lesson',
 ] as const satisfies readonly AiTaskType[];
+
+/** The V4 planner-pass AiTaskType names (Stream A) — the tutor-plan task
+ *  stages a validated TutorPlan for the Mode A drawer / MCP. */
+export const PLANNER_TASKS = ['tutor-plan'] as const satisfies readonly AiTaskType[];

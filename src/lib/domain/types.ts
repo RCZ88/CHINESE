@@ -556,6 +556,18 @@ export type LessonSourceKind = 'offline-curriculum' | 'ai-generated' | 'manual-i
 /** What kind of entity a lesson record is (repair §3). */
 export type LessonKind = 'curriculum' | 'practice' | 'standalone';
 
+/** V4: a titled group of blocks inside a lesson (schemaVersion 2 rows).
+ *  Sections nest up to depth 3; every block object also appears flattened in
+ *  LessonRow.blocks so V1 consumers keep working unchanged. */
+export type LessonSectionNode = {
+  id: string;
+  title?: string;
+  summary?: string;
+  blocks: LessonBlock[];
+  /** nested subsections (max depth 3, enforced by the V2 schema) */
+  sections?: LessonSectionNode[];
+};
+
 export type LessonRow = {
   id: string;
   schemaVersion: number;
@@ -579,6 +591,12 @@ export type LessonRow = {
   targetVocab: { word: string; pinyin: string; meaning: string }[];
   grammarRefs: string[];
   blocks: LessonBlock[];
+  /** V4 (schemaVersion 2): structured sections — when present, the renderer
+   *  presents blocks grouped by section; `blocks` always holds the same block
+   *  objects flattened in order so every V1 consumer keeps working. */
+  sections?: LessonSectionNode[];
+  /** V4: the curriculum-section node this lesson is anchored to (db v8). */
+  sectionId?: string;
   createdAt: number;
   updatedAt: number;
   provenance?: {
@@ -631,6 +649,8 @@ export type AppSettings = {
   dataPacksVersion?: string;
   onboardingDismissed?: boolean;
   onboardingBaselineImported?: boolean;
+  /** V4: learner preferences steering AI teaching behaviour (optional). */
+  tutor?: TutorPreferences;
 };
 
 export type MetaRow = {
@@ -951,4 +971,197 @@ export type PassageAnalysisRow = {
   payload: PassageAnalysisPayload;
   createdAt: number;
   updatedAt: number;
+};
+
+// ---------------------------------------------------------------------------
+// V4 — Intelligent learning environment (db v8): curriculum hierarchy,
+// knowledge graph, tutor plans, completion summaries, practice sessions.
+// All tables are ADDITIVE: every existing row keeps validating.
+// ---------------------------------------------------------------------------
+
+/** The kind of entity a knowledge-graph edge endpoint refers to. */
+export type KnowledgeEntityType = 'character' | 'word' | 'grammar' | 'lesson' | 'chapter' | 'section';
+
+/** A stable reference to a knowledge-base entity. */
+export type KnowledgeEntityRef = {
+  type: KnowledgeEntityType;
+  key: string;
+};
+
+/** Persistent lesson-to-lesson relationships (db v8). */
+export type LessonRelationType =
+  | 'prerequisite'
+  | 'builds-on'
+  | 'continues'
+  | 'contrasts-with'
+  | 'explains'
+  | 'uses-vocabulary'
+  | 'teaches-grammar'
+  | 'example-of'
+  | 'related-to'
+  | 'review-of';
+
+export type LessonRelationRow = {
+  id: string; // uuid
+  fromLessonId: string;
+  toLessonId: string;
+  relation: LessonRelationType;
+  note?: string;
+  /** how the edge was created */
+  origin: 'ai' | 'manual' | 'system';
+  createdAt: number;
+};
+
+/**
+ * Knowledge-graph edge between any two entities (db v8). Flat from/to fields
+ * so Dexie can index both directions. `relation` is an open string from the
+ * KNOWN_EDGE_RELATIONS registry (see lib/knowledge/relations.ts).
+ */
+export type KnowledgeEdgeRow = {
+  id: string; // uuid
+  fromType: KnowledgeEntityType;
+  fromKey: string;
+  toType: KnowledgeEntityType;
+  toKey: string;
+  relation: string;
+  note?: string;
+  origin: 'ai' | 'manual' | 'system';
+  createdAt: number;
+};
+
+/** One node of the persistent curriculum hierarchy (db v8):
+ *  Learning Path → Track → Chapter → Section. Lessons attach via
+ *  `chapterId` (existing) or `sectionId` (V4 additive field on LessonRow). */
+export type CurriculumNodeType = 'path' | 'track' | 'chapter' | 'section';
+
+export type CurriculumNodeRow = {
+  id: string;
+  nodeType: CurriculumNodeType;
+  /** null only for path nodes */
+  parentId: string | null;
+  /** legacy track key mirrored for chapters (hsk3, grammar-structures…) */
+  track?: string;
+  /** order within the parent */
+  number: number;
+  title: string;
+  summary?: string;
+  objectives?: string[];
+  wordCount?: number;
+  /** static curriculum / user-created / AI-generated — distinguishable origins */
+  origin: 'catalogue' | 'user' | 'ai';
+  createdAt: number;
+  updatedAt: number;
+};
+
+/** Structured lesson-completion summary — the compact continuity record
+ *  future AI packets consume (detailed attempts stay in db.attempts). */
+export type LessonCompletionSummaryRow = {
+  /** == lessonId (one summary per lesson, upserted) */
+  lessonId: string;
+  lessonTitle: string;
+  generatedAt: number;
+  conceptsIntroduced: string[];
+  wordsEncountered: string[];
+  wordsDemonstrated: string[];
+  structuresPractised: string[];
+  exerciseStats: {
+    total: number;
+    correct: number;
+    byDimension: Record<string, { total: number; correct: number }>;
+  };
+  errors: {
+    exerciseId: string;
+    prompt: string;
+    response: string;
+    expected: string;
+    kind: string;
+  }[];
+  unresolved?: string[];
+  recommendedNextSteps: string[];
+  /** one-paragraph narrative for compact packets */
+  narrative: string;
+};
+
+/** Status lifecycle of an interpreted tutor request (db v8). */
+export type TutorPlanStatus =
+  | 'interpreted'
+  | 'answered'
+  | 'saved-lesson'
+  | 'saved-note'
+  | 'saved-practice'
+  | 'discarded'
+  | 'error';
+
+/** A persisted AI/learner request interpretation + learning plan (db v8). */
+export type TutorPlanRow = {
+  id: string; // uuid
+  requestText: string;
+  intent: string;
+  teachingMode?: string;
+  /** validated TutorPlan JSON (lib/planner/types.ts) */
+  plan: unknown;
+  status: TutorPlanStatus;
+  /** what the plan produced, once materialized */
+  responseRef?: { kind: 'lesson' | 'note' | 'practice' | 'knowledge'; id: string };
+  createdAt: number;
+  updatedAt: number;
+};
+
+/** Targeted-practice session kinds launchable independently of the path. */
+export type PracticeKind =
+  | 'weak-vocab'
+  | 'mistakes'
+  | 'tones'
+  | 'grammar'
+  | 'mixed-review'
+  | 'production'
+  | 'listening'
+  | 'reading'
+  | 'handwriting';
+
+/** A user-started targeted practice session (db v8) — results stay linked to
+ *  the concepts they exercised, wherever it was launched from. */
+export type PracticeSessionRow = {
+  id: string; // uuid
+  kind: PracticeKind;
+  title: string;
+  config: {
+    length: number;
+    /** learner-item / structure keys this session focuses on */
+    focusKeys?: string[];
+    dimension?: string;
+    track?: string;
+    lessonId?: string;
+  };
+  results: {
+    itemId?: string;
+    key?: string;
+    exerciseId?: string;
+    correct: boolean;
+    at: number;
+    dimension?: string;
+  }[];
+  startedAt: number;
+  endedAt?: number;
+  completed: boolean;
+  /** where this practice was launched from */
+  origin?: { kind: 'inspector' | 'tutor' | 'review' | 'curriculum'; key?: string };
+};
+
+/** Learner preferences that steer AI teaching behaviour (stored on the
+ *  settings row under `tutor`, db v8 — fully optional/backwards compatible). */
+export type TutorPreferences = {
+  explanationLanguage: 'en' | 'zh' | 'mixed';
+  /** 0 = English explanations dominate, 1 = Chinese explanations dominate */
+  chineseToEnglishRatio: number;
+  pinyinVisibility: 'always' | 'new-only' | 'hover' | 'never';
+  /** show character-component breakdowns by default */
+  charBreakdown: boolean;
+  newVocabDensity: 'low' | 'medium' | 'high';
+  exerciseDifficulty: 'gentle' | 'balanced' | 'challenging';
+  exampleDomain: 'everyday' | 'technical' | 'mixed';
+  explanationDepth: 'concise' | 'standard' | 'deep';
+  pronunciationEmphasis: boolean;
+  responseLength: 'short' | 'medium' | 'long';
+  preferredModalities: string[];
 };

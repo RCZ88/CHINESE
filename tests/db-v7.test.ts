@@ -19,6 +19,17 @@ const NOW = 1_700_000_000_000;
 /** Tables introduced by version(7) — the knowledge layer. */
 const NEW_V7_TABLES = ['noteSections', 'vocabGroups', 'aiEnrichments', 'passageAnalyses'] as const;
 
+/** Tables introduced by version(8) — the intelligent-learning-environment layer
+ *  (lead-owned db v8; realigned here so the append-only upgrade stays provable). */
+const V8_TABLES = [
+  'curriculumNodes',
+  'lessonRelations',
+  'knowledgeEdges',
+  'tutorPlans',
+  'completionSummaries',
+  'practiceSessions',
+] as const;
+
 /** Every table that existed after v6 — the upgrade must keep them all. */
 const PRE_V7_TABLES = [
   // v1
@@ -62,10 +73,10 @@ beforeEach(async () => {
 });
 
 describe('db v7 — upgrade creates the knowledge-layer tables', () => {
-  it('opens at version 7', async () => {
+  it('opens at version 8 (v7 upgrade kept, v8 additive on top)', async () => {
     await db.open();
     expect(db.isOpen()).toBe(true);
-    expect(db.verno).toBe(7);
+    expect(db.verno).toBe(8);
   });
 
   it('creates the 4 new tables and drops none of the v1..v6 tables', async () => {
@@ -73,8 +84,9 @@ describe('db v7 — upgrade creates the knowledge-layer tables', () => {
     const names = db.tables.map((t) => t.name).sort();
     for (const t of NEW_V7_TABLES) expect(names).toContain(t);
     for (const t of PRE_V7_TABLES) expect(names).toContain(t);
-    // 28 pre-existing + 4 new = 32 tables
-    expect(names).toHaveLength(PRE_V7_TABLES.length + NEW_V7_TABLES.length);
+    for (const t of V8_TABLES) expect(names).toContain(t);
+    // 28 pre-existing + 4 v7 knowledge tables + 6 v8 environment tables = 38 tables
+    expect(names).toHaveLength(PRE_V7_TABLES.length + NEW_V7_TABLES.length + V8_TABLES.length);
   });
 
   it('declares the contracted indexes on each new table', async () => {

@@ -7,13 +7,22 @@
  * Add-char-to-FSRS track picker, Character Constellation and Tatoeba examples.
  * `variant="inline"` (inside WordDetail): the constituent's mini metadata +
  * add-to-review actions only — plate and constellation live in the full view.
+ *
+ * V4 (Stream H): a "Practise writing this character" action
+ * (/practice?kind=handwriting&keys=<char>) on both variants, plus an
+ * "Appearances" mini-section (lessons whose vocab contains the character —
+ * clickable) on the full variant.
  */
 import * as React from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { BookOpen, PenLine } from 'lucide-react';
 import { db } from '@/lib/db/db';
 import { getExamples, lookupCharMeta, lookupWord } from '@/lib/dictionary/dictionary';
 import { addWordToReview, ensureReviewCard, tracksOfItem } from '@/lib/fsrs/fsrs';
 import { numberedToMarked } from '@/lib/pinyin/pinyin';
+import { appearancesOf } from '@/lib/knowledge/graph';
 import { TRACKS, TRACK_LABELS, type Track } from '@/lib/domain/types';
 import { TianZiGe } from '@/components/ui/TianZiGe';
 import { SectionLabel } from '@/components/ui/controls';
@@ -23,6 +32,7 @@ import { SpeakerButton } from '@/components/ui/SpeakerButton';
 import { CharacterConstellation } from '@/components/dictionary/CharacterConstellation';
 import { AiDeepDive } from '@/components/dictionary/AiDeepDive';
 import { freqLabel } from '@/components/dictionary/dictShared';
+import { practiceRouteFor, learnLessonHref } from '@/components/inspector/practice-links';
 import type { LearnerItem } from '@/lib/domain/types';
 
 /**
@@ -52,6 +62,7 @@ export function CharDetailCore({
   variant?: 'full' | 'inline';
   onOpenWord: (word: string) => void;
 }) {
+  const router = useRouter();
   const data = useLiveQuery(
     async () => {
       const [meta, dictWord, examples] = await Promise.all([lookupCharMeta(char), lookupWord(char), getExamples(char)]);
@@ -66,6 +77,9 @@ export function CharDetailCore({
     [item?.id],
     [] as Track[],
   );
+  // where this character appears (lessons whose vocab contains it) — live,
+  // honest-empty, rendered on the full variant
+  const appearances = useLiveQuery(() => appearancesOf({ type: 'character', key: char }), [char]);
   const [busyTrack, setBusyTrack] = React.useState<Track | null>(null);
   // honest failure state — a rejected add must not leave the buttons looking dead
   const [trackError, setTrackError] = React.useState<string | null>(null);
@@ -145,6 +159,14 @@ export function CharDetailCore({
             </Button>
           );
         })}
+        <Button
+          size="xs"
+          variant="subtle"
+          onClick={() => router.push(practiceRouteFor('handwriting', char))}
+          title={`Targeted handwriting practice — /practice?kind=handwriting&keys=${char}`}
+        >
+          <PenLine size={12} /> Practise writing this character
+        </Button>
       </div>
       {trackError ? (
         <p className="mt-1.5 text-[11px] leading-relaxed text-cinnabar" role="alert">
@@ -191,6 +213,41 @@ export function CharDetailCore({
           <CharacterConstellation char={char} onOpenWord={onOpenWord} />
         </div>
       </div>
+
+      {/* appearances — lessons whose target vocab contains this character */}
+      {appearances && (
+        <div>
+          <SectionLabel>Appearances</SectionLabel>
+          {appearances.lessons.length === 0 ? (
+            <p className="mt-1.5 text-xs leading-relaxed text-ink-3">
+              No stored lessons teach words containing {char} yet — the constellation above lists dictionary compounds
+              instead.
+            </p>
+          ) : (
+            <ul className="mt-2 space-y-1.5">
+              {appearances.lessons.map((l) => (
+                <li key={l.lessonId}>
+                  <Link
+                    href={learnLessonHref(l.lessonId)}
+                    className="state-change flex items-center justify-between gap-2 rounded-card border border-hairline bg-surface px-2.5 py-2 text-[13px] text-ink hover:border-strong"
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <BookOpen size={13} className="shrink-0 text-ink-3" aria-hidden />
+                      <span className="min-w-0 truncate">{l.title}</span>
+                    </span>
+                    {l.level ? <SealBadge tone="outline" mono>{l.level}</SealBadge> : null}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+          {appearances.lessonScanSkipped && (
+            <p className="mt-1 text-[10px] leading-relaxed text-ink-3">
+              Lesson list comes from persisted knowledge edges only (lesson table too large to scan).
+            </p>
+          )}
+        </div>
+      )}
 
       <div>
         <SectionLabel>Examples · Tatoeba</SectionLabel>

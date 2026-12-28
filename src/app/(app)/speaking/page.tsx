@@ -11,8 +11,11 @@
  * recovery states; anchors to a lesson via ?lesson=<id>.
  *
  * Deep links: ?q=<sentence> → Studio B seeded with that sentence (e.g. from a
- * lesson "practice aloud" link); ?lesson=<id> → Studio C anchored to that
- * lesson's targets.
+ * lesson "practice aloud" link); ?chars=回,家,到 (comma list) → Studio B seeded
+ * with a multi-character tone-sequence session — the chars are joined with
+ * spaces and fed through the same ?q= flow SentenceStudio consumes (each
+ * character becomes one per-syllable pinyin chip on one practice page);
+ * ?lesson=<id> → Studio C anchored to that lesson's targets.
  */
 import * as React from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -28,12 +31,34 @@ import { db } from '@/lib/db/db';
 type Studio = 'trainer' | 'sentence' | 'ai';
 const STUDIO_KINDS: ProviderStatus['kind'][] = ['tts', 'pitch', 'asr'];
 
+const CJK_RE = /[\u4e00-\u9fff]/;
+
+/**
+ * ?chars=回,家,到 → "回 家 到": split on separators, keep the CJK characters,
+ * join with spaces (SentenceStudio's per-syllable pinyin extraction filters
+ * to CJK, so the spaces are visual grouping in the free-text field). An empty
+ * / non-CJK list returns null — no fabricated session.
+ */
+function charsParamToText(raw: string | null): string | null {
+  if (!raw) return null;
+  const chars = raw
+    .split(/[,，\s]+/)
+    .map((c) => c.trim())
+    .filter((c) => CJK_RE.test(c));
+  if (chars.length === 0) return null;
+  return chars.join(' ');
+}
+
 function SpeakingWorkspace() {
   const sp = useSearchParams();
   const q = sp.get('q');
+  const charsText = charsParamToText(sp.get('chars'));
   const lessonParam = sp.get('lesson');
+  // ?q= and ?chars= both seed the Sentence Studio (?q= wins — it is the more
+  // explicit sentence-level deep link)
+  const initialText = q ?? charsText;
 
-  const [studio, setStudio] = React.useState<Studio>(() => (lessonParam ? 'ai' : q ? 'sentence' : 'trainer'));
+  const [studio, setStudio] = React.useState<Studio>(() => (lessonParam ? 'ai' : initialText ? 'sentence' : 'trainer'));
   const [providers, setProviders] = React.useState<ProviderStatus[] | null>(null);
   const [lessonLink, setLessonLink] = React.useState<Parameters<typeof AiSpeakingPractice>[0]['lessonLink']>(null);
 
@@ -107,7 +132,7 @@ function SpeakingWorkspace() {
       </div>
 
       {studio === 'trainer' ? <TonePairTrainer /> : null}
-      {studio === 'sentence' ? <SentenceStudio initialText={q} /> : null}
+      {studio === 'sentence' ? <SentenceStudio initialText={initialText} /> : null}
       {studio === 'ai' ? <AiSpeakingPractice lessonLink={lessonLink} /> : null}
     </div>
   );

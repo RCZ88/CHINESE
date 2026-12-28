@@ -35,6 +35,25 @@ export type ExerciseResultHandler = (
 
 type Chip = { uid: string; text: string };
 
+/**
+ * Code-point-aware character count for free-writing drafts (UI/UX audit §5
+ * LOW). The spread iterates code points, not UTF-16 units, so CJK Extension
+ * characters (e.g. 𠀇) count as ONE character — and surrounding whitespace is
+ * trimmed before counting, matching how grading measures length.
+ */
+export function freeWritingCharCount(text: string): number {
+  return [...text.trim()].length;
+}
+
+/**
+ * Free-writing submit gating: Submit stays disabled (with an explaining
+ * title) until the trimmed draft meets the exercise minimum — grading marks
+ * shorter answers wrong on length, so the rule must be visible BEFORE submit.
+ */
+export function freeWritingSubmitReady(text: string, minChars: number): boolean {
+  return freeWritingCharCount(text) >= minChars;
+}
+
 function shuffle<T>(arr: T[]): T[] {
   const out = [...arr];
   for (let i = out.length - 1; i > 0; i--) {
@@ -556,18 +575,18 @@ export function ExerciseRunner({
           />
           <div className="flex flex-wrap items-center gap-3">
             <span className="font-mono text-[11px] text-ink-3">
-              {[...(displayText.trim())].length}/{ex.minChars} chars (minimum)
+              {freeWritingCharCount(displayText)}/{ex.minChars} chars (minimum)
             </span>
             {!done ? (
               <Button
                 variant="primary"
                 size="sm"
                 onClick={() => submit(displayText)}
-                disabled={[...(displayText.trim())].length < ex.minChars}
+                disabled={!freeWritingSubmitReady(displayText, ex.minChars)}
                 title={
-                  [...(displayText.trim())].length < ex.minChars
-                    ? `Write at least ${ex.minChars} characters before submitting — grading marks shorter answers wrong on length.`
-                    : 'Submit for self-assessment'
+                  freeWritingSubmitReady(displayText, ex.minChars)
+                    ? 'Submit for self-assessment'
+                    : `Write at least ${ex.minChars} characters before submitting — grading marks shorter answers wrong on length.`
                 }
               >
                 Submit for self-assessment

@@ -44,7 +44,7 @@ function parsePrefill(raw: string | null): { prefill: AiStudioPrefill | null; mo
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       throw new Error('prefill is not an object');
     }
-    const task = parsed.task === 'hsk-assignment' ? 'hsk-assignment' : 'lesson';
+    const task = parsed.task === 'hsk-assignment' ? 'hsk-assignment' : parsed.task === 'lesson-v2' ? 'lesson-v2' : 'lesson';
     const focus = typeof parsed.focus === 'string' ? parsed.focus : undefined;
     const structures = Array.isArray(parsed.structures) ? parsed.structures.filter((s) => typeof s === 'string') : undefined;
     const vocabulary = Array.isArray(parsed.vocabulary) ? parsed.vocabulary.filter((s) => typeof s === 'string') : undefined;

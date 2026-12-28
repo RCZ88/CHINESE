@@ -23,9 +23,14 @@ import { recordAudit } from '../audit/audit';
 import { ensureItem, getItem, setDimensionState } from '../learner/model';
 import { canonicalJson, sha256Hex, stateScore } from './export';
 import {
+  BACKUP_FORMAT,
+  BACKUP_SCHEMA_VERSION,
+  BACKUP_TABLES,
   CONTEXT_FORMAT,
   CONTEXT_SCHEMA_VERSION,
   contextPackSchema,
+  fullArchiveSchema,
+  type BackupTable,
   type ConflictPolicy,
   type ContextDimensionScore,
   type ContextItem,
@@ -131,6 +136,13 @@ const BACKUP_TABLE_HINTS = [
   'vocabGroups',
   'aiEnrichments',
   'passageAnalyses',
+  // V4 intelligent learning environment (db v8) — Stream D extension
+  'curriculumNodes',
+  'lessonRelations',
+  'knowledgeEdges',
+  'tutorPlans',
+  'completionSummaries',
+  'practiceSessions',
 ];
 
 /** updatedBy → score kind mapping for DimensionRecord-form dimensions (backup path). */
@@ -728,4 +740,136 @@ async function logContextImported(detected: ImportFormat, label: string, counts:
     detail: `Imported ${detected} "${label}" — added ${counts.added}, updated ${counts.updated}, unchanged ${counts.unchanged}, unresolved ${counts.unresolved}, conflicts ${counts.conflicts}`,
     payload: { format: detected, ...counts },
   });
+}
+
+// ---------------------------------------------------------------------------
+// Full-archive restore (backup format v2) — V4 Stream D extension (db v8)
+// ---------------------------------------------------------------------------
+
+/** How a full-archive payload was recognized. */
+export type FullArchiveFormat = 'full-archive' | 'legacy-backup' | 'unknown';
+
+/** The plan as computed — parse + table inventory only; NEVER writes. */
+export type FullArchiveImportPlan = {
+  ok: boolean;
+  /** v2 marker present → 'full-archive'; unmarked v1 shape → 'legacy-backup' */
+  detected: FullArchiveFormat;
+  schemaVersion: number | null;
+  tables: { table: BackupTable; rows: number }[];
+  totalRows: number;
+  issues: string[];
+  /** the parsed payload rows (null when parsing failed) — the ONLY source apply reads */
+  payload: Partial<Record<BackupTable, unknown[]>> | null;
+};
+
+const MARKER_KEYS = ['format', 'schemaVersion', 'exportedAt', 'app', 'version'];
+
+function unknownArchivePlan(issues: string[]): FullArchiveImportPlan {
+  return {
+    ok: false,
+    detected: 'unknown',
+    schemaVersion: null,
+    tables: [],
+    totalRows: 0,
+    issues,
+    payload: null,
+  };
+}
+
+/**
+ * Parse + plan a full-archive restore (v2 marked payload or legacy v1
+ * table-name-keyed backup). NEVER writes. Older payloads without the six
+ * db-v8 tables are fully supported — absent tables are simply not in the plan.
+ */
+export function planFullArchiveImport(input: string | unknown): FullArchiveImportPlan {
+  let value: unknown = input;
+  if (typeof input === 'string') {
+    if (!input.trim()) return unknownArchivePlan(['empty input — nothing to import']);
+    try {
+      value = JSON.parse(input);
+    } catch (e) {
+      return unknownArchivePlan([
+        `input looks like JSON but does not parse: ${e instanceof Error ? e.message : String(e)}`,
+      ]);
+    }
+  }
+  const parsed = fullArchiveSchema.safeParse(value);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    return unknownArchivePlan([
+      `no recognizable HANZI LAB backup tables in the payload${issue ? ` (${issue.message})` : ''}`,
+    ]);
+  }
+  const o = value as Record<string, unknown>;
+  const detected: FullArchiveFormat = o.format === BACKUP_FORMAT ? 'full-archive' : 'legacy-backup';
+  const tables: { table: BackupTable; rows: number }[] = [];
+  const payload: Partial<Record<BackupTable, unknown[]>> = {};
+  let totalRows = 0;
+  for (const t of BACKUP_TABLES) {
+    if (!Array.isArray(o[t])) continue; // absent table — "not carried", never an error
+    payload[t] = o[t] as unknown[];
+    tables.push({ table: t, rows: payload[t]!.length });
+    totalRows += payload[t]!.length;
+  }
+  if (!tables.length) {
+    return unknownArchivePlan(['no recognizable HANZI LAB backup tables in the payload']);
+  }
+  const issues: string[] = [];
+  if (detected === 'legacy-backup') {
+    issues.push('legacy v1 backup (no format marker) — db-v8 tables absent from the file are left untouched');
+  }
+  const schemaVersion = typeof o.schemaVersion === 'number' ? o.schemaVersion : null;
+  if (schemaVersion !== null && schemaVersion > BACKUP_SCHEMA_VERSION) {
+    issues.push(`payload reports format version ${schemaVersion} (newer than supported ${BACKUP_SCHEMA_VERSION}) — only whitelisted tables are restored`);
+  }
+  const unknownArrays = Object.keys(o).filter(
+    (k) => !MARKER_KEYS.includes(k) && !(BACKUP_TABLES as readonly string[]).includes(k) && Array.isArray(o[k]),
+  );
+  if (unknownArrays.length) {
+    issues.push(
+      `${unknownArrays.length} unrecognized table key(s) (${unknownArrays.slice(0, 5).join(', ')}) are ignored by this restore`,
+    );
+  }
+  return { ok: true, detected, schemaVersion, tables, totalRows, issues, payload };
+}
+
+/** Per-table restored-row counts from applyFullArchiveImport. */
+export type FullArchiveCounts = { table: string; rows: number }[];
+
+/**
+ * Apply a planned full-archive restore — NON-DESTRUCTIVE get→put upsert:
+ * rows carried by the payload overwrite rows with the same primary key,
+ * local rows NOT in the payload are kept, and NOTHING is cleared. Idempotent:
+ * applying the same plan twice converges to the same database state. Lesson
+ * rows are written as-stored, so the V2 `sections` field survives intact.
+ */
+export async function applyFullArchiveImport(
+  plan: FullArchiveImportPlan,
+  opts: { label?: string } = {},
+): Promise<FullArchiveCounts> {
+  if (!plan.ok || !plan.payload) {
+    throw new Error('applyFullArchiveImport requires a successfully parsed plan (planFullArchiveImport returned ok:false)');
+  }
+  const label = opts.label ?? 'full-archive-restore';
+  const counts: FullArchiveCounts = [];
+  for (const { table } of plan.tables) {
+    const rows = plan.payload[table] ?? [];
+    try {
+      if (rows.length) await db.table(table).bulkPut(rows);
+      counts.push({ table, rows: rows.length });
+    } catch (err) {
+      throw new Error(
+        `restoring table “${table}” failed after ${counts.length} table(s) — data may be partially restored: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+  await recordAudit({
+    actor: 'import',
+    category: 'import',
+    action: 'full-archive-import',
+    subject: label,
+    detail: `Full-archive restore (${plan.detected}) — ${plan.tables.length} table(s), ${plan.totalRows} row(s) upserted (get→put, nothing cleared).`,
+    payload: { detected: plan.detected, schemaVersion: plan.schemaVersion, tables: plan.tables },
+  });
+  return counts;
 }

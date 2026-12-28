@@ -20,12 +20,16 @@ import { logEvents } from '../events/events';
 import { dimensionStateCounts } from '../learner/model';
 import { buildLearnerKnowledgeReport, type ReportScope } from './report';
 import {
+  BACKUP_FORMAT,
+  BACKUP_SCHEMA_VERSION,
+  BACKUP_TABLES,
   CONTEXT_FORMAT,
   CONTEXT_SCHEMA_VERSION,
   type ContextItem,
   type ContextDimensionScore,
   type ContextPack,
   type ContextScoreKind,
+  type FullArchivePayload,
 } from './schema';
 import type {
   Dimension,
@@ -377,4 +381,40 @@ export async function buildAiContextText(scope: ExportScope): Promise<string> {
     history: pack.history,
   };
   return `${report}\n---\nHANZI_LAB_CONTEXT header: ${JSON.stringify(header)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Full archive (backup format v2) — V4 Stream D extension (db v8)
+// ---------------------------------------------------------------------------
+
+export type FullArchiveOptions = {
+  /** app name recorded in the payload marker (default 'HANZI LAB') */
+  app?: string;
+  /** app version recorded in the payload marker (omitted when unknown) */
+  version?: string;
+};
+
+/**
+ * Serialize EVERY whitelisted table (BACKUP_TABLES) — including the six
+ * db-v8 tables — into one v2 full-archive payload. Rows are serialized
+ * as-stored, so the lessons table's V2 `sections` field round-trips intact.
+ * Tables that a v1 consumer does not know are simply extra top-level keys.
+ */
+export async function exportFullArchive(opts: FullArchiveOptions = {}): Promise<FullArchivePayload> {
+  const payload: FullArchivePayload = {
+    format: BACKUP_FORMAT,
+    schemaVersion: BACKUP_SCHEMA_VERSION,
+    exportedAt: Date.now(),
+    app: opts.app ?? 'HANZI LAB',
+    ...(opts.version ? { version: opts.version } : {}),
+  };
+  for (const t of BACKUP_TABLES) {
+    payload[t] = await db.table(t).toArray();
+  }
+  return payload;
+}
+
+/** JSON size of a full archive (for honest byte counts in the UI). */
+export function fullArchiveJsonSize(payload: FullArchivePayload): number {
+  return new TextEncoder().encode(JSON.stringify(payload)).length;
 }

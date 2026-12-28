@@ -25,6 +25,7 @@
 import { ulid } from 'ulid';
 import { db } from '../db/db';
 import { validateLessonArtifact } from './schema';
+import { validateLessonV2Artifact, toLessonRow, LESSON_V2_SCHEMA_VERSION, type LessonV2 } from './v2/schema';
 import { jsonContractFor } from '../aibridge/tasks';
 import type { AiTaskType, AiTransport } from '../aibridge/types';
 import type { LessonRow } from '../domain/types';
@@ -70,44 +71,97 @@ function freshLessonId(): string {
  * malformed input — rejects with the friendly issue list so the UI can show
  * the Fix-JSON prompt. A fresh id/timestamps means the same artifact pasted
  * twice creates two rows (never a silent overwrite).
+ *
+ * V4: artifacts with schemaVersion 2 (or a `sections` array) validate against
+ * the LessonV2 contract, are normalized via toLessonRow (flattened blocks +
+ * sections preserved) and save through this same single path.
  */
 export async function saveLessonArtifact(
   lesson: unknown,
   source: LessonSaveSource = 'manual',
 ): Promise<LessonSaveOutcome> {
-  const verdict = validateLessonArtifact(lesson);
-  if (!verdict.ok) {
-    return { ok: false, issues: verdict.issues };
-  }
-  const now = Date.now();
+  const v2 = looksLikeV2(lesson) ? validateLessonV2Artifact(lesson) : null;
   const rowSource = lessonSourceFor(source);
-  // The Zod parse already stripped unknown keys recursively (objects default
-  // to strip), so blocks/fields here are the normalized contract shape.
-  const parsed = verdict.lesson as unknown as LessonRow & {
-    provenance?: LessonRow['provenance'];
-    kind?: LessonRow['kind'];
-    pedagogy?: unknown;
-  };
+  const now = Date.now();
+  let base: LessonRow;
+  if (v2) {
+    if (!v2.ok) {
+      return { ok: false, issues: v2.issues };
+    }
+    const asRow = toLessonRow(v2.lesson as LessonV2, {
+      origin: source === 'manual' ? 'manual-paste' : 'api',
+      now,
+    });
+    base = asRow;
+  } else {
+    const verdict = validateLessonArtifact(lesson);
+    if (!verdict.ok) {
+      return { ok: false, issues: verdict.issues };
+    }
+    // The Zod parse already stripped unknown keys recursively (objects
+    // default to strip), so blocks/fields here are the normalized shape.
+    const parsed = verdict.lesson as unknown as LessonRow & {
+      provenance?: LessonRow['provenance'];
+      kind?: LessonRow['kind'];
+      pedagogy?: unknown;
+    };
+    base = parsed;
+  }
+  const parsedRow = base as LessonRow & { provenance?: LessonRow['provenance']; kind?: LessonRow['kind'] };
   const row: LessonRow = {
-    ...parsed,
+    ...parsedRow,
     id: freshLessonId(),
     source: rowSource,
-    kind: parsed.kind ?? 'standalone',
+    kind: parsedRow.kind ?? 'standalone',
     createdAt: now,
     updatedAt: now,
     provenance: {
-      ...(parsed.provenance ?? {}),
-      provider: source === 'mcp' ? 'mcp' : parsed.provenance?.provider,
+      ...(parsedRow.provenance ?? {}),
+      provider: source === 'mcp' ? 'mcp' : parsedRow.provenance?.provider,
       importedBy:
         rowSource === 'manual-import'
           ? 'manual-paste'
           : rowSource === 'ai-generated'
-            ? parsed.provenance?.importedBy ?? 'api'
-            : parsed.provenance?.importedBy,
+            ? parsedRow.provenance?.importedBy ?? 'api'
+            : parsedRow.provenance?.importedBy,
     },
   };
   await db.lessons.put(row);
   return { ok: true, id: row.id, lesson: row };
+}
+
+/** Heuristic: is this artifact a V2 (sections-based) lesson? */
+function looksLikeV2(lesson: unknown): boolean {
+  if (!lesson || typeof lesson !== 'object') return false;
+  const l = lesson as { schemaVersion?: unknown; sections?: unknown };
+  return l.schemaVersion === LESSON_V2_SCHEMA_VERSION || Array.isArray(l.sections);
+}
+
+/**
+ * Version-aware ARTIFACT validation for the studios' live paste feedback:
+ * V2 artifacts validate against the LessonV2 contract (normalized to a row via
+ * toLessonRow so downstream previews keep working on flattened blocks);
+ * everything else validates against the V1 contract exactly as before.
+ */
+export function validateLessonArtifactAny(
+  json: unknown,
+): { ok: true; lesson: LessonRow; semanticIssues?: string[] } | { ok: false; issues: string[] } {
+  if (looksLikeV2(json)) {
+    const v2 = validateLessonV2Artifact(json);
+    if (!v2.ok) return { ok: false, issues: v2.issues };
+    const row = toLessonRow(v2.lesson as LessonV2, { origin: 'manual-paste' });
+    return {
+      ok: true,
+      lesson: row,
+      semanticIssues: v2.semanticIssues.map((i) => `[${i.severity}] ${i.path ?? ''}: ${i.message}`),
+    };
+  }
+  const verdict = validateLessonArtifact(json);
+  if (!verdict.ok) return { ok: false, issues: verdict.issues };
+  // the zod-inferred lesson shape widens a few union fields (e.g. legacy
+  // contrast-table rows) — the same normalize-through-cast the original
+  // save path applies
+  return { ok: true, lesson: verdict.lesson as unknown as LessonRow };
 }
 
 // ---------------------------------------------------------------------------

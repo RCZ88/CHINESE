@@ -11,6 +11,7 @@ import type {
   CharGraphic,
   CharacterMeta,
   CurriculumChapterRow,
+  CurriculumNodeRow,
   DictionaryWord,
   DocumentRow,
   EventRow,
@@ -19,15 +20,19 @@ import type {
   HskTrackRow,
   HskWord,
   HwCorrectionRow,
+  KnowledgeEdgeRow,
   LearnerItem,
+  LessonCompletionSummaryRow,
   LessonGenHistoryRow,
   LessonProgressRow,
+  LessonRelationRow,
   LessonRow,
   MetaRow,
   NoteRow,
   NoteSectionRow,
   PassageAnalysisRow,
   PassageRow,
+  PracticeSessionRow,
   ReviewCardRow,
   ReviewLogRow,
   SessionRow,
@@ -36,6 +41,7 @@ import type {
   AiActionBatch,
   ExamRunRow,
   TextbookReferenceRow,
+  TutorPlanRow,
   VocabGroupRow,
 } from '../domain/types';
 
@@ -86,6 +92,16 @@ export class HanziLabDB extends Dexie {
   vocabGroups!: Table<VocabGroupRow, string>;
   aiEnrichments!: Table<AiEnrichmentRow, string>;
   passageAnalyses!: Table<PassageAnalysisRow, string>;
+
+  // v4 intelligent-learning-environment (db v8): curriculum hierarchy nodes,
+  // lesson relations, knowledge-graph edges, tutor plans, completion
+  // summaries, targeted practice sessions — ALL additive new tables.
+  curriculumNodes!: Table<CurriculumNodeRow, string>;
+  lessonRelations!: Table<LessonRelationRow, string>;
+  knowledgeEdges!: Table<KnowledgeEdgeRow, string>;
+  tutorPlans!: Table<TutorPlanRow, string>;
+  completionSummaries!: Table<LessonCompletionSummaryRow, string>;
+  practiceSessions!: Table<PracticeSessionRow, string>;
 
   // misc
   settings!: Table<AppSettings & { key: string }, string>;
@@ -161,6 +177,21 @@ export class HanziLabDB extends Dexie {
       vocabGroups: 'id, sectionId, updatedAt',
       aiEnrichments: 'id, [targetType+targetKey], updatedAt',
       passageAnalyses: 'id, passageId, updatedAt',
+    });
+    this.version(8).stores({
+      // v8 (intelligent learning environment): hierarchical curriculum
+      // (path → track → chapter → section), persistent lesson relationships,
+      // the knowledge graph, tutor request/plan records, structured
+      // completion summaries and targeted practice sessions. Additive — new
+      // tables + new index on lessons.sectionId only; no data moves.
+      curriculumNodes: 'id, nodeType, parentId, track, number, [nodeType+parentId], updatedAt',
+      lessonRelations: 'id, fromLessonId, toLessonId, relation, [fromLessonId+relation], [toLessonId+relation]',
+      knowledgeEdges:
+        'id, fromType, fromKey, toType, toKey, relation, [fromType+fromKey], [toType+toKey], createdAt',
+      tutorPlans: 'id, createdAt, status, intent',
+      completionSummaries: 'lessonId, generatedAt',
+      practiceSessions: 'id, kind, startedAt, completed',
+      lessons: 'id, createdAt, source, level, chapterId, kind, sectionId',
     });
   }
 }

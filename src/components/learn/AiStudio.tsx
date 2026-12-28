@@ -36,7 +36,7 @@ import { lookupWord } from '@/lib/dictionary/dictionary';
 import { buildLessonPacket, buildHskAssignmentPacket } from '@/lib/aibridge/packets';
 import { compileBridgePrompt, parseTaskArtifact } from '@/lib/aibridge/tasks';
 import { stageValidated, applyChangeset } from '@/lib/aibridge/bridge';
-import { saveLessonArtifact, extractJsonCandidate, friendlyIssues, buildFixJsonPrompt } from '@/lib/lessons/save';
+import { saveLessonArtifact, validateLessonArtifactAny, extractJsonCandidate, friendlyIssues, buildFixJsonPrompt } from '@/lib/lessons/save';
 import { validateLessonArtifact, validateLesson } from '@/lib/lessons/schema';
 import type { AiTaskType, LearnerContextPacket } from '@/lib/aibridge/types';
 import type { LessonRow } from '@/lib/domain/types';
@@ -53,7 +53,7 @@ import { BlockRenderer } from '@/components/learn/blocks/BlockRenderer';
 // ---------------------------------------------------------------------------
 
 export type AiStudioPrefill = {
-  task?: 'lesson' | 'hsk-assignment';
+  task?: 'lesson' | 'lesson-v2' | 'hsk-assignment';
   focus?: string;
   structures?: string[];
   vocabulary?: string[];
@@ -636,7 +636,7 @@ function SummaryRow({ label, value }: { label: string; value: React.ReactNode })
 // The studio
 // ---------------------------------------------------------------------------
 
-type StudioTask = 'lesson' | 'hsk-assignment';
+type StudioTask = 'lesson' | 'lesson-v2' | 'hsk-assignment';
 
 type ModeBError =
   | { kind: 'no-key' }
@@ -648,7 +648,9 @@ export function AiStudio({ onSwitchToManual, prefill }: { onSwitchToManual: () =
   const spendCap = settings?.aiSpendCapUsd ?? 10;
 
   // generator inputs (prefill-aware — the /learn?prefill= contract)
-  const [studioTask, setStudioTask] = React.useState<StudioTask>(prefill?.task === 'hsk-assignment' ? 'hsk-assignment' : 'lesson');
+  const [studioTask, setStudioTask] = React.useState<StudioTask>(
+    prefill?.task === 'hsk-assignment' ? 'hsk-assignment' : prefill?.task === 'lesson-v2' ? 'lesson-v2' : 'lesson',
+  );
   const [level, setLevel] = React.useState('HSK 3');
   const [focus, setFocus] = React.useState(prefill?.focus ?? '');
   const [structuresText, setStructuresText] = React.useState((prefill?.structures ?? []).join(', '));
@@ -696,7 +698,7 @@ export function AiStudio({ onSwitchToManual, prefill }: { onSwitchToManual: () =
         const opts = { level: level.trim() || undefined, focus: focus.trim() || undefined };
         const structures = splitList(structuresText);
         try {
-          if (studioTask === 'lesson') {
+          if (studioTask === 'lesson' || studioTask === 'lesson-v2') {
             setPacket(await buildLessonPacket(opts, { grammarTargets: structures.length ? structures : undefined }));
           } else {
             const p = await buildHskAssignmentPacket(opts);
@@ -725,7 +727,9 @@ export function AiStudio({ onSwitchToManual, prefill }: { onSwitchToManual: () =
       intent:
         studioTask === 'lesson'
           ? 'Generate the next structure-first lesson'
-          : 'Decide the learner\u2019s next exact HSK study step and justify it from readiness evidence',
+          : studioTask === 'lesson-v2'
+            ? 'Generate a flexible-content lesson: sections + concept-chosen block kinds'
+            : 'Decide the learner\u2019s next exact HSK study step and justify it from readiness evidence',
       context: packet,
       params,
     });
@@ -735,11 +739,11 @@ export function AiStudio({ onSwitchToManual, prefill }: { onSwitchToManual: () =
   const extracted = React.useMemo(() => (pasted.trim() ? extractJsonCandidate(pasted) : null), [pasted]);
 
   const lessonVerdict = React.useMemo(
-    () => (studioTask === 'lesson' && extracted ? validateLessonArtifact(extracted.json) : null),
+    () => (studioTask !== 'hsk-assignment' && extracted ? validateLessonArtifactAny(extracted.json) : null),
     [studioTask, extracted],
   );
   const taskVerdict = React.useMemo(
-    () => (studioTask !== 'lesson' && extracted ? parseTaskArtifact(studioTask, extracted.json) : null),
+    () => (studioTask === 'hsk-assignment' && extracted ? parseTaskArtifact(studioTask, extracted.json) : null),
     [studioTask, extracted],
   );
 
@@ -892,7 +896,8 @@ export function AiStudio({ onSwitchToManual, prefill }: { onSwitchToManual: () =
           onChange={(v) => setStudioTask(v)}
           size="sm"
           options={[
-            { value: 'lesson' as StudioTask, label: 'Lesson generator', title: 'A full structure-first lesson (copy → paste → preview → save)' },
+            { value: 'lesson' as StudioTask, label: 'Lesson (V1)', title: 'The original fixed-structure lesson contract (copy → paste → preview → save)' },
+            { value: 'lesson-v2' as StudioTask, label: 'Lesson V2', title: 'Flexible-content lesson: sections + concept-chosen block kinds (comparisons, trees, tone contours, galleries…)' },
             { value: 'hsk-assignment' as StudioTask, label: 'HSK next-step', title: 'What to study next, justified from readiness evidence' },
           ]}
         />
@@ -1126,7 +1131,7 @@ export function AiStudio({ onSwitchToManual, prefill }: { onSwitchToManual: () =
               </p>
             </EmptyStateCard>
           </div>
-        ) : studioTask === 'lesson' && lessonVerdict?.ok ? (
+        ) : studioTask !== 'hsk-assignment' && lessonVerdict?.ok ? (
           <StudioLessonPreview
             key={artifactKey}
             base={lessonVerdict.lesson as unknown as LessonRow}

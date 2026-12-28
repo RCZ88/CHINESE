@@ -37,6 +37,7 @@ import { EmptyStateCard } from '@/components/ui/StateCards';
 import { SpeakerButton } from '@/components/ui/SpeakerButton';
 import { Toast } from '@/components/hwshared/bits';
 import { copyText } from '@/components/learn/toast';
+import { useAsyncAction } from '@/components/ui/useAsyncAction';
 import { useSpeakingRecorder, micDeniedRecoveryHint, type RecordingResult } from './useSpeakingRecorder';
 import { Mic, Square, MicOff, Wand2, Pencil, Check, X, Copy, Save, Trash2, RotateCw, Volume2, ClipboardPaste, RefreshCw } from 'lucide-react';
 
@@ -137,8 +138,7 @@ export function AiSpeakingPractice({ lessonLink }: { lessonLink?: LessonLink | n
   const [selfRating, setSelfRating] = React.useState<number | null>(null);
   const [recorded, setRecorded] = React.useState<RecordingResult | null>(null);
   const [savedCount, setSavedCount] = React.useState<number | null>(null);
-  // failed local writes: surfaced inline with a Retry — never a silent `void` path
-  const [saveError, setSaveError] = React.useState<string | null>(null);
+  // failed self-assessment write: surfaced inline with a Retry — never a silent `void` path
   const [selfSaveError, setSelfSaveError] = React.useState<{ rating: number; message: string } | null>(null);
   const asrObjRef = React.useRef<{ stop: () => void } | null>(null);
 
@@ -155,6 +155,31 @@ export function AiSpeakingPractice({ lessonLink }: { lessonLink?: LessonLink | n
     setToast(m);
     window.setTimeout(() => setToast(null), 3500);
   };
+
+  // ---------------------------------------------------------------- save
+  // useAsyncAction guards the DB write: busy disables the buttons (no
+  // double-put), and a rejection lands in saveError — rendered inline with
+  // Retry below. Never a silent `void saveExercise()` failure.
+  const {
+    run: runSave,
+    busy: saveBusy,
+    error: saveError,
+    reset: resetSave,
+  } = useAsyncAction(
+    async () => {
+      if (!exercise) return;
+      const row: SpeakingExerciseRow = {
+        ...exercise,
+        lessonId: lessonLink?.lessonId,
+        originalJson: original,
+        ...(exercise !== original ? { editedAt: Date.now() } : {}),
+      };
+      await db.speakingExercises.put(row);
+      setSavedCount((c) => (c ?? 0) + 1);
+      showToast('Saved to the local speaking library (never uploaded).');
+    },
+    { message: 'Saving to the local speaking library failed' },
+  );
 
   // ---------------------------------------------------------------- generate
   const contextPacket = React.useMemo(() => {
@@ -176,7 +201,7 @@ export function AiSpeakingPractice({ lessonLink }: { lessonLink?: LessonLink | n
     setRecorded(null);
     setSelfRating(null);
     setSelfSaveError(null);
-    setSaveError(null);
+    resetSave();
     setEditing(false);
     try {
       const res = await fetch('/api/ai/task', {
@@ -208,7 +233,7 @@ export function AiSpeakingPractice({ lessonLink }: { lessonLink?: LessonLink | n
     } catch (err) {
       setGen({ kind: 'api-error', message: err instanceof Error ? err.message : String(err) });
     }
-  }, [contextPacket, focus, lessonLink]);
+  }, [contextPacket, focus, lessonLink, resetSave]);
 
   // ------------------------------------------------- manual path (zero keys)
   const startManual = React.useCallback(() => {
@@ -262,27 +287,6 @@ export function AiSpeakingPractice({ lessonLink }: { lessonLink?: LessonLink | n
     showToast('Edits applied — the original AI output stays available under “Show original”.');
   }, [draft, draftIssues]);
 
-  // ---------------------------------------------------------------- save
-  const saveExercise = React.useCallback(async () => {
-    if (!exercise) return;
-    const row: SpeakingExerciseRow = {
-      ...exercise,
-      lessonId: lessonLink?.lessonId,
-      originalJson: original,
-      ...(exercise !== original ? { editedAt: Date.now() } : {}),
-    };
-    try {
-      await db.speakingExercises.put(row);
-    } catch (err) {
-      // surface the real error + Retry — no silent fire-and-forget failure
-      setSaveError(err instanceof Error ? err.message : String(err));
-      return;
-    }
-    setSaveError(null);
-    setSavedCount((c) => (c ?? 0) + 1);
-    showToast('Saved to the local speaking library (never uploaded).');
-  }, [exercise, original, lessonLink]);
-
   const discard = React.useCallback(() => {
     setExercise(null);
     setOriginal(null);
@@ -291,10 +295,10 @@ export function AiSpeakingPractice({ lessonLink }: { lessonLink?: LessonLink | n
     setRecorded(null);
     setSelfRating(null);
     setSelfSaveError(null);
-    setSaveError(null);
+    resetSave();
     setPasted('');
     setManualPrompt(null);
-  }, []);
+  }, [resetSave]);
 
   const copy = React.useCallback(() => {
     if (!exercise) return;
@@ -500,7 +504,19 @@ export function AiSpeakingPractice({ lessonLink }: { lessonLink?: LessonLink | n
               {manualPrompt}
             </pre>
             <div>
-              <Button size="xs" variant="outline" onClick={() => void navigator.clipboard?.writeText(manualPrompt)}>
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() =>
+                  void copyText(manualPrompt).then((ok) =>
+                    showToast(
+                      ok
+                        ? 'Prompt copied — paste it into any web chat.'
+                        : 'Copy failed — the clipboard is unavailable. Select the prompt text above and copy it manually.',
+                    ),
+                  )
+                }
+              >
                 <Copy size={12} /> Copy prompt
               </Button>
             </div>
@@ -543,7 +559,7 @@ export function AiSpeakingPractice({ lessonLink }: { lessonLink?: LessonLink | n
               <Button size="xs" variant="outline" onClick={copy}>
                 <Copy size={12} /> Copy
               </Button>
-              <Button size="xs" variant="subtle" onClick={() => void saveExercise()} title="Save to the local speaking library">
+              <Button size="xs" variant="subtle" disabled={saveBusy} onClick={() => void runSave()} title="Save to the local speaking library">
                 <Save size={12} /> Save
               </Button>
             </div>
@@ -554,7 +570,7 @@ export function AiSpeakingPractice({ lessonLink }: { lessonLink?: LessonLink | n
               <p>Saving to the local speaking library failed — nothing was written.</p>
               <p className="mt-1 font-mono text-[10px]">{saveError}</p>
               <div className="mt-1">
-                <Button size="xs" variant="outline" onClick={() => void saveExercise()}>
+                <Button size="xs" variant="outline" disabled={saveBusy} onClick={() => void runSave()}>
                   <RotateCw size={12} /> Retry save
                 </Button>
               </div>

@@ -8,19 +8,21 @@
  * Diagnostics. Only the selected tab renders — no stacked panels.
  */
 import * as React from 'react';
-import { GraduationCap, Cpu, Mic, Database, Scale, Activity } from 'lucide-react';
+import { GraduationCap, Cpu, Mic, Database, Scale, Activity, Sparkles } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { StudyTab } from '@/components/settings/StudyTab';
+import TutorPrefsTab from '@/components/settings/TutorPrefsTab';
 import { AiProvidersTab } from '@/components/settings/AiProvidersTab';
 import { SpeechOcrTab } from '@/components/settings/SpeechOcrTab';
 import { DataBackupTab } from '@/components/settings/DataBackupTab';
 import { LicensesTab } from '@/components/settings/LicensesTab';
 import { DiagnosticsTab } from '@/components/settings/DiagnosticsTab';
 
-type TabId = 'study' | 'providers' | 'speech' | 'data' | 'licenses' | 'diagnostics';
+type TabId = 'study' | 'tutor' | 'providers' | 'speech' | 'data' | 'licenses' | 'diagnostics';
 
 const TABS: { id: TabId; label: string; icon: React.ComponentType<{ size?: number | string; className?: string }> }[] = [
   { id: 'study', label: 'Study', icon: GraduationCap },
+  { id: 'tutor', label: 'AI Tutor', icon: Sparkles },
   { id: 'providers', label: 'AI Providers', icon: Cpu },
   { id: 'speech', label: 'Speech & OCR', icon: Mic },
   { id: 'data', label: 'Data & Backup', icon: Database },
@@ -79,6 +81,7 @@ export default function SettingsPage() {
         {/* Active tab content — strictly one at a time */}
         <div className="min-w-0">
           {tab === 'study' ? <StudyTab /> : null}
+          {tab === 'tutor' ? <TutorPrefsTab /> : null}
           {tab === 'providers' ? <AiProvidersTab /> : null}
           {tab === 'speech' ? <SpeechOcrTab /> : null}
           {tab === 'data' ? <DataBackupTab /> : null}

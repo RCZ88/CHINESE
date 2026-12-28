@@ -10,6 +10,11 @@
  * honest attempt row (dimension: handwriting, kind: handwriting-quiz,
  * id: crypto.randomUUID()). Characters missing from the local graphics pack
  * show an honest skip message and auto-advance ("missing target char → next").
+ *
+ * V4 (Stream H): the optional `initialChar` prop preselects the char-input
+ * source with that character loaded (the /handwriting?char= deep link). It is
+ * validated to the first CJK character; absent/invalid values leave every
+ * default untouched.
  */
 import * as React from 'react';
 import { ulid } from 'ulid';
@@ -42,17 +47,21 @@ type DueEntry = { char: string; itemKey: string };
 
 export function GuidedPractice({
   onTargetChar,
+  initialChar,
 }: {
   onTargetChar: (char: string | null) => void;
+  /** /handwriting?char= deep link — preselect this character (first CJK char) */
+  initialChar?: string | null;
 }) {
-  const [source, setSource] = React.useState<'due' | 'input' | 'hsk'>('due');
+  const initialTarget = initialChar ? ([...initialChar].find((c) => CJK_RE.test(c)) ?? null) : null;
+  const [source, setSource] = React.useState<'due' | 'input' | 'hsk'>(initialTarget ? 'input' : 'due');
   const [dueList, setDueList] = React.useState<DueCard[] | null>(null);
   const [dueQueue, setDueQueue] = React.useState<DueEntry[] | null>(null);
   const [dueIdx, setDueIdx] = React.useState(0);
-  const [inputText, setInputText] = React.useState('');
+  const [inputText, setInputText] = React.useState(initialTarget ?? '');
   const [hskPool, setHskPool] = React.useState<string[] | null>(null);
   const [hskChar, setHskChar] = React.useState<string | null>(null);
-  const [target, setTarget] = React.useState<string | null>(null);
+  const [target, setTarget] = React.useState<string | null>(initialTarget);
   const [mode, setMode] = React.useState<'animate' | 'quiz'>('quiz');
   const [showChar, setShowChar] = React.useState(true);
   const [missing, setMissing] = React.useState(false);

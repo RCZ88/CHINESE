@@ -36,6 +36,7 @@ import {
   Command,
   FileCheck2,
   Sparkles,
+  Dumbbell,
 } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useUi, useSettings, useSyncStatus } from '@/lib/settings/store';
@@ -69,6 +70,7 @@ const GROUPS: { label: string; items: NavItem[] }[] = [
     label: 'Daily',
     items: [
       { href: '/', label: 'Dashboard', icon: LayoutGrid },
+      { href: '/tutor', label: 'Tutor', icon: Sparkles },
       { href: '/review', label: 'Review', icon: BookMarked },
       { href: '/learn', label: 'Learn', icon: BookOpenText },
     ],
@@ -85,6 +87,7 @@ const GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: 'Practice & Model',
     items: [
+      { href: '/practice', label: 'Practice', icon: Dumbbell },
       { href: '/handwriting', label: 'Handwriting', icon: PenLine },
       { href: '/speaking', label: 'Speaking', icon: Speech },
       { href: '/exams', label: 'Exams', icon: FileCheck2 },
@@ -413,7 +416,7 @@ function MobileNav() {
   const { mobileDrawerOpen, setMobileDrawer } = useUi();
   const items: NavItem[] = [
     { href: '/', label: 'Dashboard', icon: LayoutGrid },
-    { href: '/reader', label: 'Reader', icon: BookOpenText },
+    { href: '/tutor', label: 'Tutor', icon: Sparkles },
     { href: '/review', label: 'Review', icon: BookMarked },
     { href: '/dictionary', label: 'Dictionary', icon: BookOpenText },
   ];

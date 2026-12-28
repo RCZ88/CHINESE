@@ -39,6 +39,9 @@ import { SealBadge } from '@/components/ui/SealBadge';
 import { EmptyStateCard } from '@/components/ui/StateCards';
 import { KeycapHints, StatChip, ToastProvider, copyText, useToast } from '@/components/learn/toast';
 import { BlockCard } from '@/components/learn/blocks/BlockRenderer';
+import { SectionRenderer } from '@/components/learn/sections/SectionRenderer';
+import { isV2Lesson } from '@/lib/lessons/v2/schema';
+import type { KnowledgeEntityRef } from '@/lib/domain/types';
 import { LessonFocusProvider } from '@/components/learn/blocks/LessonFocus';
 import { LessonHero } from '@/components/learn/blocks/LessonHero';
 import type { GradeResult } from '@/lib/lessons/grading';
@@ -530,33 +533,58 @@ function LessonRunner() {
           </section>
         ) : null}
 
-        {/* block stream */}
+        {/* block stream — V2 lessons render their section tree through the
+            SectionRenderer (V1 kinds still route to the existing registry);
+            V1 lessons keep the original flat BlockCard stream untouched. */}
         <main className="mt-4 space-y-4">
-          {blocks.map((block, i) => (
-            <BlockCard
-              key={block.id}
-              block={block}
-              index={i}
-              total={blocks.length}
-              completed={completedIds.has(block.id)}
-              current={i === idx}
+          {isV2Lesson(lesson) && lesson.sections ? (
+            <SectionRenderer
+              sections={lesson.sections as never}
               simplify={simplify}
-              storedResult={
-                block.type === 'exercise' && progress?.exerciseResults
-                  ? progress.exerciseResults[block.exercise.id]
-                  : undefined
-              }
-              onExerciseResult={onExerciseResult}
-              onCompleteLesson={
-                i === idx && currentIsRecap && !progress?.completed ? () => void completeLesson() : undefined
-              }
-              fallback={fallbackMap}
               sourceLessonId={lesson.id}
-              setRef={(el) => {
-                cardRefs.current[i] = el;
+              onExerciseResult={onExerciseResult}
+              completed={progress?.completed ?? firedCompletion}
+              fallback={fallbackMap}
+              onOpenEntity={(ref: KnowledgeEntityRef) => {
+                // stable deep links — the dictionary hosts word/char/grammar
+                // inspectors; lessons open in the runner
+                const t = ref.type;
+                if (t === 'word' || t === 'character') {
+                  window.open(`/dictionary?word=${encodeURIComponent(ref.key)}`, '_self');
+                } else if (t === 'grammar') {
+                  window.open(`/dictionary?grammar=${encodeURIComponent(ref.key)}`, '_self');
+                } else if (t === 'lesson') {
+                  window.open(`/learn/${encodeURIComponent(ref.key)}`, '_self');
+                }
               }}
             />
-          ))}
+          ) : (
+            blocks.map((block, i) => (
+              <BlockCard
+                key={block.id}
+                block={block}
+                index={i}
+                total={blocks.length}
+                completed={completedIds.has(block.id)}
+                current={i === idx}
+                simplify={simplify}
+                storedResult={
+                  block.type === 'exercise' && progress?.exerciseResults
+                    ? progress.exerciseResults[block.exercise.id]
+                    : undefined
+                }
+                onExerciseResult={onExerciseResult}
+                onCompleteLesson={
+                  i === idx && currentIsRecap && !progress?.completed ? () => void completeLesson() : undefined
+                }
+                fallback={fallbackMap}
+                sourceLessonId={lesson.id}
+                setRef={(el) => {
+                  cardRefs.current[i] = el;
+                }}
+              />
+            ))
+          )}
         </main>
       </LessonFocusProvider>
 

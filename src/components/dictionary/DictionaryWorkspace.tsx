@@ -7,8 +7,9 @@
  * English), All|Words|Characters mode segments, index status caption, word
  * result rows + Tian-Zi-Ge character grid. Right dock: word/character detail
  * with in-panel navigation history (back button). ?q= and ?grammar= URL
- * params from the CommandPalette are honored (grammar patterns get an honest
- * notice — the grammar bank ships with lessons, not the dictionary).
+ * params from the CommandPalette are honored — ?grammar=<key> opens the
+ * GrammarInspector for that pattern in the same dock (the grammar bank
+ * itself ships with lessons; the inspector assembles it).
  */
 import * as React from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -18,14 +19,17 @@ import { ensureIndex, getExamples, indexSize, search, type CharSearchHit } from 
 import { Segmented, SectionLabel } from '@/components/ui/controls';
 import { Button } from '@/components/ui/button';
 import { DockedInspector } from '@/components/ui/DockedInspector';
-import { EmptyStateCard, OfflineBanner } from '@/components/ui/StateCards';
+import { EmptyStateCard } from '@/components/ui/StateCards';
 import { WordResultsList, type WordHit } from '@/components/dictionary/WordResultsList';
 import { CharResultsGrid } from '@/components/dictionary/CharResultsGrid';
 import { WordDetail } from '@/components/dictionary/WordDetail';
 import { CharDetailCore } from '@/components/dictionary/CharDetailCore';
+import { GrammarInspector } from '@/components/inspector/GrammarInspector';
 import { cn } from '@/lib/utils';
 
-type DetailTarget = { kind: 'word' | 'char'; value: string; /** WS4: open the entry with the AI Deep Dive exchange auto-opened */ deepDive?: boolean };
+type DetailTarget =
+  | { kind: 'word' | 'char'; value: string; /** WS4: open the entry with the AI Deep Dive exchange auto-opened */ deepDive?: boolean }
+  | { kind: 'grammar'; value: string };
 type SearchModeLocal = 'all' | 'words' | 'characters';
 
 export function DictionaryWorkspace() {
@@ -56,10 +60,11 @@ export function DictionaryWorkspace() {
 
   // URL params (this subtree is Suspense-wrapped → client-rendered, so the
   // first render already has the real URL): ?q= fills the search once and on
-  // later navigations; ?grammar= shows an honest notice (grammar bank ships
-  // with lessons, not the dictionary index).
+  // later navigations; ?grammar=<key> opens the GrammarInspector for that
+  // pattern in the detail dock (pushed onto the same navigation stack, so a
+  // later ?grammar= change adds an entry — Back returns to the previous one).
   const urlQ = sp.get('q');
-  const grammarNotice = sp.get('grammar');
+  const grammarParam = sp.get('grammar');
   const [query, setQuery] = React.useState(urlQ ?? '');
   const [seenUrlQ, setSeenUrlQ] = React.useState<string | null>(urlQ);
   if (seenUrlQ !== urlQ) {
@@ -83,14 +88,26 @@ export function DictionaryWorkspace() {
     [debounced, mode],
   );
 
-  // detail navigation stack (in-panel with back)
-  const [stack, setStack] = React.useState<DetailTarget[]>([]);
+  // detail navigation stack (in-panel with back). A ?grammar= deep link seeds
+  // the stack with the grammar target; later grammar-param changes push a new
+  // entry (render-phase adjust, the seenUrlQ pattern above).
+  const [stack, setStack] = React.useState<DetailTarget[]>(() =>
+    grammarParam ? [{ kind: 'grammar', value: grammarParam }] : [],
+  );
+  const [seenGrammar, setSeenGrammar] = React.useState<string | null>(grammarParam);
+  if (seenGrammar !== grammarParam) {
+    setSeenGrammar(grammarParam);
+    if (grammarParam) setStack((s) => [...s, { kind: 'grammar', value: grammarParam }]);
+  }
   const target = stack.length ? stack[stack.length - 1] : null;
   function openWord(word: string, opts: { deepDive?: boolean } = {}) {
     setStack((s) => [...s, { kind: 'word', value: word, deepDive: opts.deepDive }]);
   }
   function openChar(char: string) {
     setStack((s) => [...s, { kind: 'char', value: char }]);
+  }
+  function openGrammar(key: string) {
+    setStack((s) => [...s, { kind: 'grammar', value: key }]);
   }
   function back() {
     setStack((s) => s.slice(0, -1));
@@ -139,12 +156,11 @@ export function DictionaryWorkspace() {
                 : 'building index…'}
           </span>
         </div>
-        {grammarNotice && (
-          <div className="mt-2">
-            <OfflineBanner
-              message={`Grammar pattern: ${grammarNotice} — the grammar bank ships with lessons (Learn), not the dictionary index.`}
-            />
-          </div>
+        {grammarParam && target?.kind === 'grammar' && (
+          <p className="mt-2 text-[11px] leading-relaxed text-ink-3" role="status">
+            Grammar pattern “{grammarParam}” — opened in the detail panel. Grammar records ship with lessons (Learn), not
+            the dictionary index.
+          </p>
         )}
       </div>
 
@@ -206,7 +222,7 @@ export function DictionaryWorkspace() {
           <DockedInspector
             open={target !== null}
             onClose={closeDock}
-            title={target ? `${target.kind === 'word' ? 'Word' : 'Character'} · ${target.value}` : 'Detail'}
+            title={target ? `${target.kind === 'word' ? 'Word' : target.kind === 'char' ? 'Character' : 'Grammar'} · ${target.value}` : 'Detail'}
             className="h-full w-full"
           >
             {target && (
@@ -218,7 +234,9 @@ export function DictionaryWorkspace() {
                     </Button>
                   </div>
                 )}
-                {target.kind === 'word' && target.value.length > 1 ? (
+                {target.kind === 'grammar' ? (
+                  <GrammarInspector patternKey={target.value} onOpenPattern={openGrammar} />
+                ) : target.kind === 'word' && target.value.length > 1 ? (
                   <WordDetail word={target.value} onOpenWord={openWord} onOpenChar={openChar} autoDeepDive={target.deepDive === true} />
                 ) : (
                   <CharDetailCore char={target.value} plateSize={160} onOpenWord={openWord} />

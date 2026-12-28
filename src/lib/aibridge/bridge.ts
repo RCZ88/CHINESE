@@ -14,7 +14,7 @@ import { db } from '../db/db';
 import { recordAudit } from '../audit/audit';
 import { extractJsonFromText } from '../lessons/schema';
 import { saveLessonArtifact } from '../lessons/save';
-import { parseTaskArtifact, compileBridgePrompt, diffForTask, fingerprintArtifact } from './tasks';
+import { parseTaskArtifact, compileBridgePrompt, diffForTask, fingerprintArtifact, applyTutorPlanChangeset } from './tasks';
 import type { AiTaskType, AiTransport, StagedChangeset, AiActionBatch, TaskRequest, UndoOp } from './types';
 import type { ExamRunRow, SpeakingExerciseRow } from '../domain/types';
 
@@ -298,6 +298,14 @@ export async function applyChangeset(id: string): Promise<{ ok: boolean; batchId
       undoOps.push({ op: 'delete-row', table: 'lessons', id: saved.id });
       break;
     }
+    case 'tutor-plan': {
+      // self-contained apply: applyTutorPlan persists the TutorPlanRow, writes
+      // its own undoable AiActionBatch, audits, and marks this changeset
+      // applied — nothing left for the generic tail to do
+      const out = await applyTutorPlanChangeset(id);
+      if (!out.ok) return { ok: false, error: out.error };
+      return { ok: true, batchId: out.batchId };
+    }
   }
 
   const batch: AiActionBatch = {
@@ -342,6 +350,7 @@ export async function undoBatch(batchId: string): Promise<{ ok: boolean; error?:
       else if (op.table === 'examRuns') await db.examRuns.delete(op.id);
       else if (op.table === 'extractions') await db.extractions.delete(op.id);
       else if (op.table === 'speakingExercises') await db.speakingExercises.delete(op.id);
+      else if (op.table === 'tutorPlans') await db.tutorPlans.delete(op.id);
     } else if (op.op === 'restore-meta') {
       if (op.before === null || op.before === undefined) {
         await db.meta.delete(op.key);

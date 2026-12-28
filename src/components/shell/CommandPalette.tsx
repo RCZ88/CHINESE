@@ -15,8 +15,10 @@ import { cn } from '@/lib/utils';
 
 const NAV_ITEMS = [
   { href: '/', label: 'Dashboard' },
+  { href: '/tutor', label: 'Tutor — ask anything, get taught' },
   { href: '/review', label: 'Review session' },
   { href: '/learn', label: 'Learn — curriculum & lesson studio' },
+  { href: '/practice', label: 'Practice — targeted drills' },
   { href: '/reader', label: 'Intelligent Reader' },
   { href: '/dictionary', label: 'Dictionary & Character Lab' },
   { href: '/notes', label: 'Notes & Knowledge Ingestion' },

@@ -6,9 +6,14 @@
  * Photo OCR (third navigates to /handwriting/ocr). Right column shows the full
  * character detail for the selected candidate (free draw) or practice target
  * (guided mode).
+ *
+ * Deep link (V4, Stream H): ?char=永 — preselects Guided Stroke Practice with
+ * that character loaded (the GuidedPractice char-input source, first CJK char
+ * of the param; invalid/absent params are ignored honestly). The
+ * handwriting-exercise lesson block links here.
  */
 import * as React from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Segmented, SectionLabel } from '@/components/ui/controls';
 import { FreeDrawStudio } from '@/components/handwriting/FreeDrawStudio';
 import { GuidedPractice } from '@/components/handwriting/GuidedPractice';
@@ -16,10 +21,21 @@ import { CharDetailPanel } from '@/components/handwriting/CharDetailPanel';
 
 type Tab = 'free' | 'guided' | 'ocr';
 
-export default function HandwritingPage() {
+const CJK_RE = /[\u4e00-\u9fff]/;
+
+/** ?char= → the first CJK character, or null when the param carries none. */
+function charParamOf(raw: string | null): string | null {
+  if (!raw) return null;
+  return [...raw].find((c) => CJK_RE.test(c)) ?? null;
+}
+
+function HandwritingWorkspace() {
   const router = useRouter();
-  const [tab, setTab] = React.useState<Tab>('free');
-  const [selectedChar, setSelectedChar] = React.useState<string | null>(null);
+  const sp = useSearchParams();
+  const deepChar = charParamOf(sp.get('char'));
+
+  const [tab, setTab] = React.useState<Tab>(deepChar ? 'guided' : 'free');
+  const [selectedChar, setSelectedChar] = React.useState<string | null>(deepChar);
   const [revealSignal, setRevealSignal] = React.useState(0);
 
   const onSelectChar = React.useCallback((c: string | null) => setSelectedChar(c), []);
@@ -62,7 +78,7 @@ export default function HandwritingPage() {
               onReveal={() => setRevealSignal((s) => s + 1)}
             />
           ) : (
-            <GuidedPractice onTargetChar={onSelectChar} />
+            <GuidedPractice onTargetChar={onSelectChar} initialChar={deepChar} />
           )}
         </section>
 
@@ -71,5 +87,13 @@ export default function HandwritingPage() {
         </aside>
       </div>
     </div>
+  );
+}
+
+export default function HandwritingPage() {
+  return (
+    <React.Suspense fallback={<div className="h-full" aria-busy="true" />}>
+      <HandwritingWorkspace />
+    </React.Suspense>
   );
 }
