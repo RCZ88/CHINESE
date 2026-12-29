@@ -217,9 +217,11 @@ export async function getSetting(): Promise<AppSettings> {
   const row = await db.settings.get('app');
   const defaults: AppSettings = {
     theme: 'day', // v5.5 default: Day (宣纸素笺)
-    uiSkin: 'sanctuary',
+    uiSkin: 'v3', // V5 default: Living Sanctuary
     navMode: 'atlas',
     chromePinyinMode: 'micro',
+    reducedMotion: false,
+    difficultyDefault: 'auto', // Auto (AI Decides)
     sessionLength: 18,
     aiSpendCapUsd: 10,
     fspDesiredRetention: 0.9,

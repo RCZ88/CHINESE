@@ -35,9 +35,11 @@ import Link from 'next/link';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ChevronLeft, ChevronRight, ClipboardCopy, ArrowLeft, Sparkles, TriangleAlert, X } from 'lucide-react';
 import { ulid } from 'ulid';
-import { db } from '@/lib/db/db';
+import { db, getSetting } from '@/lib/db/db';
 import { lessonSchema, type Lesson, type LessonBlockType, type SlotRole, type Exercise } from '@/lib/lessons/schema';
 import { fallbackSpans, type FallbackSpan } from '@/lib/lessons/highlight';
+import { fireCeremony } from '@/lib/motion/ceremony';
+import { getRecommendedNextLessonIds } from '@/lib/aibridge/bundle';
 import { createNote, payloadToMarkdown, type SaveToNotesPayload } from '@/lib/notes/clips';
 import { buildSimplificationMap } from '@/lib/dictionary/dictionary';
 import { recordSighting } from '@/lib/learner/model';
@@ -45,6 +47,7 @@ import { logEvents } from '@/lib/events/events';
 import { buildHandoffFromState } from '@/lib/ai/handoff';
 import {
   buildReAdaptPrompt,
+  defaultTierFromPreference,
   effectiveDifficulty,
   LessonDifficultyProvider,
   setLessonDifficulty,
@@ -89,6 +92,14 @@ function promptOfExercise(ex: Exercise): string {
       return ex.phrase;
   }
 }
+
+/** Bilingual tier labels for the runner's segmented control (Settings → Study uses the same pairs). */
+const DIFFICULTY_BILINGUAL: Record<LessonDifficulty, string> = {
+  foundational: 'Foundational 基础',
+  standard: 'Standard 标准',
+  challenging: 'Challenging 挑战',
+  stretch: 'Stretch 拔高',
+};
 
 export default function LessonRunnerPage() {
   return (
@@ -169,13 +180,35 @@ function LessonRunner() {
   // (legacy rows backfill to 'standard' chosen by the AI). It keeps powering
   // the "AI chose <tier>" badge + the re-adaptation prompt even after the user
   // switches tiers live. difficulty — the tier blocks render at RIGHT NOW:
-  // the designed tier until the user overrides it (derived state, no effect —
-  // the override wins from the moment it exists).
+  // a live user override first, then the lesson's saved USER choice, then the
+  // Settings → Study default tier (difficultyDefault), and finally the
+  // designed tier (derived state, no effect — every override wins from the
+  // moment it exists).
   const [difficultyOverride, setDifficultyOverride] = React.useState<LessonDifficulty | null>(null);
   const [difficultySourceOverride, setDifficultySourceOverride] = React.useState<'ai' | 'user' | null>(null);
+  // Settings → Study "Default difficulty 默认难度" (difficultyDefault): 'auto'
+  // keeps the AI's per-lesson tier; a fixed tier opens every lesson there.
+  const [settingsPref, setSettingsPref] = React.useState<'auto' | LessonDifficulty>('auto');
+  React.useEffect(() => {
+    let alive = true;
+    getSetting()
+      .then((s) => {
+        if (alive) setSettingsPref(s.difficultyDefault ?? 'auto');
+      })
+      .catch(() => {
+        /* settings unreadable — the AI-designed tier stands */
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
   const aiTier = effectiveDifficulty(lesson);
-  const difficulty = difficultyOverride ?? aiTier;
-  const difficultySource = difficultySourceOverride ?? (lesson?.difficultySource === 'user' ? 'user' : 'ai');
+  const lessonUserChoice = lesson?.difficultySource === 'user' ? aiTier : null;
+  const settingsTier = defaultTierFromPreference(settingsPref, aiTier);
+  const appliesSettings = settingsPref !== 'auto' && lessonUserChoice === null;
+  const baseTier = lessonUserChoice ?? (appliesSettings ? settingsTier : aiTier);
+  const difficulty = difficultyOverride ?? baseTier;
+  const difficultySource = difficultySourceOverride ?? (lessonUserChoice ? 'user' : appliesSettings ? 'default' : 'ai');
   const { openBridge } = useAIBridgeAction();
 
   const changeDifficulty = React.useCallback(
@@ -449,6 +482,26 @@ function LessonRunner() {
       of: exercisesTotal,
     });
     setFiredCompletion(true);
+    // V5 Dragon Ceremony — every lesson completion celebrates; a completed
+    // AI-recommended milestone upgrades to the milestone-mastery ceremony.
+    try {
+      const recommended = await getRecommendedNextLessonIds();
+      if (recommended.includes(lesson.id)) {
+        fireCeremony({
+          kind: 'milestone-mastery',
+          title: '龙腾印成 · Milestone Mastered',
+          subtitle: lesson.title,
+        });
+      } else {
+        fireCeremony({
+          kind: 'lesson-complete',
+          title: '课业圆满 · Lesson Complete',
+          subtitle: lesson.title,
+        });
+      }
+    } catch {
+      // ceremony is best-effort — completion itself already persisted
+    }
     toast('Lesson completed — sightings recorded (encountered only, never mastered).', 'jade');
   }
 
@@ -634,7 +687,9 @@ function LessonRunner() {
         {/* WS5 — inline difficulty control: per-lesson tier, live adaptation.
             * The badge names the tier the AI originally designed (legacy rows:
             * 'standard' chosen by the AI); the user's live pick persists via
-            * setLessonDifficulty and every block re-scaffolds immediately. */}
+            * setLessonDifficulty and every block re-scaffolds immediately
+            * (word bank vs free-typed cloze, pinyin reveals, English glosses).
+            * The opening tier honors Settings → Study 默认难度. */}
         <section
           aria-label="Lesson difficulty"
           className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-card border border-hairline bg-surface p-3"
@@ -646,14 +701,20 @@ function LessonRunner() {
             size="sm"
             options={LESSON_DIFFICULTIES.map((tier) => ({
               value: tier,
-              label: LESSON_DIFFICULTY_LABELS[tier],
-              title: `Switch the live scaffolding to ${LESSON_DIFFICULTY_LABELS[tier]}`,
+              label: DIFFICULTY_BILINGUAL[tier],
+              title: `Switch the live scaffolding to ${LESSON_DIFFICULTY_LABELS[tier]} — adapts instantly, no reload`,
             }))}
           />
-          <SealBadge tone={difficultySource === 'ai' ? 'ochre' : 'jade'} mono title="Who picked this difficulty tier">
+          <SealBadge
+            tone={difficultySource === 'ai' ? 'ochre' : 'jade'}
+            mono
+            title="Who picked this difficulty tier"
+          >
             {difficultySource === 'ai'
               ? `AI chose ${LESSON_DIFFICULTY_LABELS[aiTier]}`
-              : `your choice${difficulty !== aiTier ? ` · AI designed ${LESSON_DIFFICULTY_LABELS[aiTier]}` : ''}`}
+              : difficultySource === 'default'
+                ? `your default 默认 · AI designed ${LESSON_DIFFICULTY_LABELS[aiTier]}`
+                : `your choice${difficulty !== aiTier ? ` · AI designed ${LESSON_DIFFICULTY_LABELS[aiTier]}` : ''}`}
           </SealBadge>
           <Button
             variant="ghost"

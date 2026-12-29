@@ -28,6 +28,49 @@ every action and 1-click undo for the whole bundle. Difficulty is per-lesson
 profiles support lean continuation prompts and one-click cross-AI context
 transfer. See `V5_ENGINEERING_REPORT.md` + `reports/v5-ws*.md`.
 
+## v5 Master — Living Sanctuary, Meridian Network & Relay Timeline (Dec 2026)
+
+The V5 master pass completes the design system and the relay loop:
+
+- **V1/V2/V3 design variants**, switchable any time from the top bar or
+  工坊 Settings — V1 Classic Scholar (clean sidebar, hairlines, zero ambient
+  overhead), V2 Courtyard Atlas (2×2 architectural wings + static ink-wash
+  backdrop), V3 Living Sanctuary (default: living handscroll wings + the full
+  60fps living world). Dual themes (宣纸素笺 day / 漆夜华灯 night) and a global
+  Reduced Motion 动静 toggle that cleanly pauses every rAF loop and animation.
+- **Living World canvas** (`src/components/motion/`): parallax Karst mountains,
+  spring-physics bamboo, spine-animated koi scattered by click ripples, gliding
+  cranes, embers/petals — with 3-tier focus auto-dimming (atlas 1.0 / craft
+  0.20 / serene 0.04) and pause-at-zero-CPU semantics.
+- **Meridian Neuron Network** (`/learn`): 5 bilingual category territories, 6
+  archetype medallions with focal glyphs, mastery rings, seal ticks and
+  difficulty dots, 5 typed synapse edges with hover firing along prerequisite
+  chains, 3 animated layouts (经域 / 考级 / 修为), filter pills, search, pan/zoom,
+  Skill Tree + All-Lessons ledger, and the docked inspector with live
+  difficulty.
+- **Relay timeline** (灵枢): chronological round-by-round rounds that stay
+  stacked (Copy Report R{N}, Inspect Full JSON, Undo Round N), an
+  auto-spawned focused ROUND N+1 slot, $ref cascade staging, Fast Relay,
+  Transfer to Fresh Chat, and an atomic undo ledger — over the hardened
+  `hanzi.plan.v1`/`hanzi.report.v1` engine (26+ ops, L0–L7 pipeline,
+  two-phase atomic Dexie commits, 12,000-char report ladder, MCP tools
+  `get_op_registry` / `run_relay_plan` / `get_relay_session`).
+- **Dragon Ceremony 学成印证**: a 42-segment ink-and-gold dragon with silk
+  fireworks and a stone-seal slam, fired on lesson completion, milestone
+  mastery, high calligraphy scores (≥82) and a manual preview on /atlas.
+- **Dictionary 字海 fix**: the breakdown strip shows every word AND
+  constituent character; clicking a chip (学) runs the exact same full search
+  as typing it — populating the entry plus all compounds (学习 学生 大学…),
+  with the strip kept intact and a Show-all reset. Quiet AI everywhere.
+- Plus: velocity-sensitive sumi brush with 0–100 scoring + sparkline,
+  in-lesson difficulty control with an Auto (AI Decides) default, the
+  editable do-not-reteach manager, speaking mic-recovery cards, and the
+  `lesson-v2` staged-changeset fix with real undo.
+
+See `reports/V5_MASTER_FINAL_ENGINEERING_REPORT.md` for the full build +
+verification record (tsc 0 · 590 tests · production build · 22/22 DOM audit ·
+12-shot screenshot matrix with zero console errors).
+
 ## Quick start
 
 ```bash

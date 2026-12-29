@@ -155,11 +155,16 @@ export async function applyChangeset(id: string): Promise<{ ok: boolean; batchId
   const undoOps: UndoOp[] = [];
 
   switch (cs.task) {
-    case 'lesson': {
+    case 'lesson':
+    case 'lesson-v2': {
       // WS-3: the staged-queue apply path writes through the ONE shared save
       // helper (validate → fresh uuid → normalize → db.lessons). The artifact
       // was already zod-validated at stage time; the save re-validation is a
       // cheap safety net that can only refuse, never corrupt.
+      // v5 relay fix: 'lesson-v2' is an explicit alias over the same shared
+      // path (the unified lessonSchema accepts version-2 payloads), so a
+      // staged V2 lesson can never fall through as a silent no-op — it
+      // persists through saveLessonArtifact and records a real undo op.
       const lessonSource = (cs.artifact as { source?: 'offline-curriculum' | 'ai-generated' | 'manual-import' }).source;
       const saved = await saveLessonArtifact(cs.artifact, cs.transport === 'manual' ? 'manual' : lessonSource ?? 'api');
       if (!saved.ok) return { ok: false, error: `lesson_save_failed: ${saved.issues[0] ?? 'validation rejected'}` };

@@ -537,21 +537,25 @@ body {
        locked Exam Runner 考场 — zero looping ambient animation.
    ========================================================================= */
 
-/* --- Sanctuary Day (宣纸素笺) — default polarity -------------------------- */
+/* --- Sanctuary Day (宣纸素笺) — default polarity --------------------------
+   V5 pass: values aligned to the variant-3 reference (Xuan Paper Dawn) —
+   canvas #F2EDE4 · sheet #FDFBF7 · recessed #EAE3D5 · ink 1A1D21/575B62/
+   84888E · gold #B08230 (bright #C69742) · cinnabar #A8322D, plus the
+   architectural wash tokens the kinetic wing landmarks read. */
 html[data-theme="day"] {
-  /* legacy alias names → exact v5.5 values */
-  --canvas: #f3efe7;
-  --surface: #fbf9f4;
-  --rail: #efeae0;
-  --subtle: #eae4d8;
+  /* legacy alias names → exact v5 values */
+  --canvas: #f2ede4;
+  --surface: #fdfbf7;
+  --rail: #efe9dd;
+  --subtle: #eae3d5;
   --inspector: #f7f3ea;
-  --hairline: #ddd5c7;
-  --strong: #c4b9a6;
+  --hairline: #d8cfc0;
+  --strong: #c0b39e;
   --ink: #1a1d21;
-  --ink-2: #565a61;
-  --ink-3: #86898f;
+  --ink-2: #575b62;
+  --ink-3: #84888e;
   --lacquer: #1a1d21;
-  --lacquer-ink: #fbf9f4;
+  --lacquer-ink: #fdfbf7;
   --cinnabar: #a8322d;
   --cinnabar-soft: rgba(168, 50, 45, 0.1);
   --jade: #2e6b5b;
@@ -561,20 +565,22 @@ html[data-theme="day"] {
   --indigo: #3a5472;
   --indigo-soft: rgba(58, 84, 114, 0.11);
 
-  /* canonical v5.5 token names */
-  --bg-canvas: #f3efe7;
-  --bg-sheet: #fbf9f4;
-  --bg-sheet-alpha: rgba(251, 249, 244, 0.94);
-  --bg-recessed: #eae4d8;
-  --bg-nav: #efeae0;
-  --border-hairline: #ddd5c7;
-  --border-strong: #c4b9a6;
+  /* canonical v5 token names */
+  --bg-canvas: #f2ede4;
+  --bg-sheet: #fdfbf7;
+  --bg-sheet-alpha: rgba(253, 251, 247, 0.94);
+  --bg-recessed: #eae3d5;
+  --bg-nav: #efe9dd;
+  --border-hairline: #d8cfc0;
+  --border-strong: #c0b39e;
   --text-ink: #1a1d21;
-  --text-secondary: #565a61;
-  --text-muted: #86898f;
+  --text-secondary: #575b62;
+  --text-muted: #84888e;
   --accent-cinnabar: #a8322d;
   --accent-cinnabar-soft: rgba(168, 50, 45, 0.1);
-  --accent-gold: #a67c32;
+  --accent-cinnabar-deep: #a8322d;
+  --accent-gold: #b08230;
+  --accent-gold-bright: #c69742;
   --accent-gold-soft: rgba(166, 124, 50, 0.12);
   --accent-jade: #2e6b5b;
   --accent-jade-soft: rgba(46, 107, 91, 0.11);
@@ -593,27 +599,37 @@ html[data-theme="day"] {
   --arch-water: #d7e1dd;
   --arch-glow: rgba(166, 124, 50, 0.25);
 
-  --shadow-card: 0 2px 12px rgba(26, 29, 33, 0.05);
-  --shadow-float: 0 14px 38px rgba(26, 29, 33, 0.14);
+  --shadow-card: 0 4px 16px rgba(26, 29, 33, 0.055);
+  --shadow-float: 0 12px 28px rgba(26, 29, 33, 0.1);
   --grid-dot: rgba(166, 124, 50, 0.14);
+
+  /* kinetic wing-landmark washes (two-tone ink fills, day polarity) */
+  --wash-roof: rgba(26, 29, 33, 0.13);
+  --wash-wall: rgba(26, 29, 33, 0.045);
+  --window-glow: rgba(168, 50, 45, 0.13);
+  --window-glow-lit: rgba(198, 151, 66, 0.42);
+  --arch-glow-faint: rgba(166, 124, 50, 0.04);
 }
 
-/* --- Sanctuary Night (漆夜华灯) ------------------------------------------- */
+/* --- Sanctuary Night (漆夜华灯) -------------------------------------------
+   V5 pass: values aligned to the variant-3 reference (Chongqing Twilight) —
+   canvas #141112 · sheet #1E1918 · recessed #27201E · ink F2EAE0/B9AC9C/
+   847669 · gold #C69742 (bright #E2B35A) · cinnabar #C9463E. */
 html[data-theme="night"] {
-  --canvas: #121010;
-  --surface: #1a1716;
-  --rail: #161312;
-  --subtle: #241f1d;
-  --inspector: #1e1a18;
-  --hairline: #342b27;
-  --strong: #4f4038;
+  --canvas: #141112;
+  --surface: #1e1918;
+  --rail: #171413;
+  --subtle: #27201e;
+  --inspector: #1b1716;
+  --hairline: #3b302b;
+  --strong: #54443d;
   --ink: #f2eae0;
-  --ink-2: #b6aa9d;
-  --ink-3: #85796d;
+  --ink-2: #b9ac9c;
+  --ink-3: #847669;
   --lacquer: #f2eae0;
-  --lacquer-ink: #121010;
-  --cinnabar: #d45249;
-  --cinnabar-soft: rgba(212, 82, 73, 0.16);
+  --lacquer-ink: #141112;
+  --cinnabar: #c9463e;
+  --cinnabar-soft: rgba(201, 70, 62, 0.18);
   --jade: #4f9b85;
   --jade-soft: rgba(79, 155, 133, 0.15);
   --ochre: #d69b46;
@@ -621,20 +637,22 @@ html[data-theme="night"] {
   --indigo: #6487b0;
   --indigo-soft: rgba(100, 135, 176, 0.15);
 
-  --bg-canvas: #121010;
-  --bg-sheet: #1a1716;
-  --bg-sheet-alpha: rgba(26, 23, 22, 0.94);
-  --bg-recessed: #241f1d;
-  --bg-nav: #161312;
-  --border-hairline: #342b27;
-  --border-strong: #4f4038;
+  --bg-canvas: #141112;
+  --bg-sheet: #1e1918;
+  --bg-sheet-alpha: rgba(30, 25, 24, 0.94);
+  --bg-recessed: #27201e;
+  --bg-nav: #171413;
+  --border-hairline: #3b302b;
+  --border-strong: #54443d;
   --text-ink: #f2eae0;
-  --text-secondary: #b6aa9d;
-  --text-muted: #85796d;
-  --accent-cinnabar: #d45249;
-  --accent-cinnabar-soft: rgba(212, 82, 73, 0.16);
-  --accent-gold: #d8b162;
-  --accent-gold-soft: rgba(216, 177, 98, 0.15);
+  --text-secondary: #b9ac9c;
+  --text-muted: #847669;
+  --accent-cinnabar: #c9463e;
+  --accent-cinnabar-soft: rgba(201, 70, 62, 0.18);
+  --accent-cinnabar-deep: #a8322d;
+  --accent-gold: #c69742;
+  --accent-gold-bright: #e2b35a;
+  --accent-gold-soft: rgba(198, 151, 66, 0.18);
   --accent-jade: #4f9b85;
   --accent-jade-soft: rgba(79, 155, 133, 0.15);
   --accent-ochre: #d69b46;
@@ -649,11 +667,18 @@ html[data-theme="night"] {
   --arch-brick: #8c4130;
   --arch-wood: #543728;
   --arch-water: #171d20;
-  --arch-glow: rgba(216, 177, 98, 0.42);
+  --arch-glow: rgba(226, 179, 90, 0.42);
 
-  --shadow-card: 0 4px 18px rgba(0, 0, 0, 0.36);
-  --shadow-float: 0 18px 46px rgba(0, 0, 0, 0.62);
-  --grid-dot: rgba(216, 177, 98, 0.09);
+  /* kinetic wing-landmark washes (two-tone ink fills, night polarity) */
+  --wash-roof: rgba(242, 234, 224, 0.16);
+  --wash-wall: rgba(242, 234, 224, 0.06);
+  --window-glow: rgba(226, 179, 90, 0.34);
+  --window-glow-lit: rgba(226, 179, 90, 0.62);
+  --arch-glow-faint: rgba(198, 151, 66, 0.05);
+
+  --shadow-card: 0 6px 22px rgba(0, 0, 0, 0.4);
+  --shadow-float: 0 14px 36px rgba(0, 0, 0, 0.56);
+  --grid-dot: rgba(198, 151, 66, 0.09);
 }
 
 /* --- Classic skin restoration (traditional UI) -----------------------------
@@ -1004,8 +1029,260 @@ html[data-pinyin="hover"] .hz-py {
 /* --- Serene Focus (Tier 3) motion discipline ------------------------------ */
 @media (prefers-reduced-motion: reduce) {
   .hz-chrome, .hz-zh, .hz-py, .hz-popover, .monument-card, .side-drawer-v55,
-  .drawer-mask-v55, .pop-char-chip, .pop-py-btn {
+  .drawer-mask-v55, .pop-char-chip, .pop-py-btn, .wing-card, .wing-link-row,
+  .wing-visual {
     transition: none !important;
   }
   .monument-card:hover { transform: none; }
+  .wing-card:hover { transform: none; }
+  .wing-link-row:hover { transform: none; }
 }
+
+/* --- Global Reduced Motion toggle (V5 §1) ---------------------------------
+ * The one-click top-bar toggle paints data-motion="reduced" on <html> and
+ * pauses EVERY CSS/SVG animation cleanly without breaking layout. The
+ * LivingWorldCanvas / DragonCeremony rAF loops read useChrome().reducedMotion
+ * and stop scheduling frames; this block covers all declarative animation. */
+html[data-motion='reduced'] *,
+html[data-motion='reduced'] *::before,
+html[data-motion='reduced'] *::after {
+  animation-play-state: paused !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+html[data-motion='reduced'] .halo-pulse,
+html[data-motion='reduced'] .march-ants,
+html[data-motion='reduced'] .synapse-fire,
+html[data-motion='reduced'] .silk-flow,
+html[data-motion='reduced'] .anim-lantern-l,
+html[data-motion='reduced'] .anim-lantern-r,
+html[data-motion='reduced'] .anim-glow,
+html[data-motion='reduced'] .anim-mist,
+html[data-motion='reduced'] .anim-ripple-1,
+html[data-motion='reduced'] .anim-ripple-2,
+html[data-motion='reduced'] .anim-bamboo,
+html[data-motion='reduced'] .anim-shimmer,
+html[data-motion='reduced'] .anim-lamp,
+html[data-motion='reduced'] .anim-petal,
+html[data-motion='reduced'] .anim-arm-outer,
+html[data-motion='reduced'] .anim-arm-inner,
+html[data-motion='reduced'] .anim-bell-l,
+html[data-motion='reduced'] .anim-bell-r {
+  animation: none !important;
+}
+
+/* --- V5 variant canvas discipline ------------------------------------------
+ * v1 renders NO ambient canvas at all (the mount point is display:none);
+ * v2 shows the ink-wash backdrop as a static frame at 12% opacity;
+ * v3 (Living Sanctuary) runs the full 60fps living world with 3-tier
+ * focus-calibrated dimming (tier opacity set by the component itself).
+ * The app shell root sits above the fixed canvas (relative z-index) and
+ * turns transparent for v2/v3 so the living world shows through the page
+ * ground; v1 keeps the opaque Stone-Paper ground. */
+html[data-variant='v1'] #living-world-canvas { display: none; }
+html[data-variant='v2'] #living-world-canvas { opacity: 0.12; }
+html[data-variant='v2'] .app-shell-root,
+html[data-variant='v3'] .app-shell-root { background: transparent; }
+
+/* ============================================================================
+   V5 KINETIC WING LAYER — bespoke architectural micro-animations
+   ----------------------------------------------------------------------------
+   Ported from the V5 variant-3 reference (Animated Wings). All keyframes are
+   token-agnostic (geometry/opacity only — zero hardcoded hex inside); every
+   color that matters is resolved from the day/night tokens at paint time.
+   The utility classes are wired onto the four <WingLandmark /> SVGs in
+   src/components/chrome/WingLandmarks.tsx and onto .wing-card hover states.
+   ========================================================================= */
+
+/* --- wing card chassis (atlas 2×2 grid) ----------------------------------- */
+.wing-card {
+  background: var(--bg-sheet);
+  border: 1px solid var(--border-hairline);
+  border-radius: 9px;
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: transform 0.24s ease, border-color 0.24s ease, box-shadow 0.24s ease;
+}
+.wing-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent-gold);
+  box-shadow: var(--shadow-float);
+}
+.wing-visual {
+  padding: 14px 18px 8px;
+  border-bottom: 1px solid var(--border-hairline);
+  background: linear-gradient(180deg, transparent 0%, var(--arch-glow-faint) 100%);
+}
+.wing-svg-wrap {
+  height: 128px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.wing-svg-wrap svg {
+  width: 100%;
+  max-width: 280px;
+  height: 124px;
+  overflow: visible;
+}
+.wing-links {
+  padding: 12px 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wing-link-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-ink);
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.16s ease;
+}
+.wing-link-row:hover {
+  background: var(--bg-recessed);
+  border-color: var(--border-hairline);
+  transform: translateX(3px);
+}
+
+/* --- Beijing 四合院门楼: pendulum palace lanterns ------------------------- */
+@keyframes lanternPendulum {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(4deg); }
+}
+.anim-lantern-l {
+  transform-origin: 96px 68px;
+  animation: lanternPendulum 4.2s ease-in-out infinite;
+}
+.anim-lantern-r {
+  transform-origin: 184px 68px;
+  animation: lanternPendulum 4.2s ease-in-out -1.9s infinite;
+}
+
+@keyframes lanternBreathe {
+  0%, 100% { opacity: 0.24; }
+  50% { opacity: 0.54; }
+}
+.anim-glow { animation: lanternBreathe 3.4s ease-in-out infinite; }
+
+@keyframes mistDrift {
+  0% { transform: translateX(-10px); opacity: 0.18; }
+  50% { transform: translateX(12px); opacity: 0.44; }
+  100% { transform: translateX(-10px); opacity: 0.18; }
+}
+.anim-mist { animation: mistDrift 8.5s ease-in-out infinite; }
+
+/* Beijing hover: the wooden gate seam ignites gold */
+.wing-card:hover .gate-seam-glow {
+  stroke: var(--accent-gold-bright);
+  stroke-opacity: 0.95;
+  filter: drop-shadow(0 0 4px var(--accent-gold-bright));
+}
+
+/* --- Suzhou 苏州亭园: pond ripples, shimmer, bamboo ---------------------- */
+@keyframes rippleExpand {
+  0% { rx: 6; ry: 2; opacity: 0.65; }
+  100% { rx: 38; ry: 6.5; opacity: 0; }
+}
+.anim-ripple-1 { animation: rippleExpand 4.2s ease-out infinite; }
+.anim-ripple-2 { animation: rippleExpand 4.2s ease-out -2.1s infinite; }
+
+@keyframes bambooSway {
+  0%, 100% { transform: rotate(-2.5deg); }
+  50% { transform: rotate(3.2deg); }
+}
+.anim-bamboo {
+  transform-origin: 118px 104px;
+  animation: bambooSway 5.2s ease-in-out infinite;
+}
+
+@keyframes waterShimmer {
+  0%, 100% { transform: translateX(-14px); opacity: 0.2; }
+  50% { transform: translateX(14px); opacity: 0.55; }
+}
+.anim-shimmer { animation: waterShimmer 6s ease-in-out infinite; }
+
+/* Suzhou hover: the moon gate rim brightens */
+.wing-card:hover .moongate-rim {
+  stroke: var(--accent-gold-bright);
+  stroke-width: 1.5;
+}
+
+/* --- Huizhou 徽派马头墙: flickering scholar lamp + petals ----------------- */
+@keyframes lampFlicker {
+  0%, 100% { opacity: 0.34; }
+  35% { opacity: 0.56; }
+  68% { opacity: 0.28; }
+}
+.anim-lamp { animation: lampFlicker 3.8s ease-in-out infinite; }
+
+/* Huizhou hover: the latticed study window lights up */
+.wing-card:hover .huizhou-window { fill: var(--window-glow-lit); }
+
+@keyframes petalFloat {
+  0% { transform: translate(0, 0) rotate(0deg); opacity: 0; }
+  20% { opacity: 0.7; }
+  80% { opacity: 0.6; }
+  100% { transform: translate(36px, 26px) rotate(140deg); opacity: 0; }
+}
+.anim-petal { animation: petalFloat 6.8s ease-in-out infinite; }
+
+/* --- Xi'an 长安阁楼: counter-rotating armillary + wind-bells --------------- */
+@keyframes armillaryOuter { to { transform: rotate(360deg); } }
+@keyframes armillaryInner { to { transform: rotate(-360deg); } }
+.anim-arm-outer {
+  transform-origin: 140px 19px;
+  animation: armillaryOuter 20s linear infinite;
+}
+.anim-arm-inner {
+  transform-origin: 140px 19px;
+  animation: armillaryInner 13s linear infinite;
+}
+/* Xi'an hover: the brass armillary accelerates */
+.wing-card:hover .anim-arm-outer {
+  animation-duration: 7s;
+  stroke: var(--accent-gold-bright);
+}
+.wing-card:hover .anim-arm-inner {
+  animation-duration: 4.5s;
+  stroke: var(--accent-gold-bright);
+}
+
+@keyframes bellSway {
+  0%, 100% { transform: rotate(-6deg); }
+  50% { transform: rotate(6deg); }
+}
+.anim-bell-l {
+  transform-origin: 96px 66px;
+  animation: bellSway 3.1s ease-in-out infinite;
+}
+.anim-bell-r {
+  transform-origin: 184px 66px;
+  animation: bellSway 3.1s ease-in-out -1.4s infinite;
+}
+
+/* --- shared network flourishes (learn graph, relay) ------------------------ */
+@keyframes haloPulse {
+  0%, 100% { r: 33; opacity: 0.72; }
+  50% { r: 38; opacity: 0.22; }
+}
+.halo-pulse { animation: haloPulse 2.4s ease-in-out infinite; }
+
+@keyframes marchAnts { to { stroke-dashoffset: -28; } }
+.march-ants { stroke-dasharray: 5 4; animation: marchAnts 1.6s linear infinite; }
+
+@keyframes energyFlow { to { stroke-dashoffset: -36; } }
+.synapse-fire { stroke-dasharray: 5 7; animation: energyFlow 0.9s linear infinite; }
+
+/* winding golden silk path (handscroll) */
+@keyframes silkFlow { to { stroke-dashoffset: -180; } }
+.silk-flow { stroke-dasharray: 8 10; animation: silkFlow 18s linear infinite; }
+

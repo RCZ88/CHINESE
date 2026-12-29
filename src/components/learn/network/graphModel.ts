@@ -530,3 +530,676 @@ export function connectionDegrees(relations: LessonRelationRow[]): Map<string, n
   }
   return deg;
 }
+
+// ---------------------------------------------------------------------------
+// MERIDIAN v5.6 — categorized neuron network (spec §3): 5 category
+// territories, 6 rich neuron archetypes, typed synaptic edges, 3 layout
+// modes, synapse-chain BFS and staged-changeset overlays. Everything here is
+// pure + deterministic like the rest of this module.
+// ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// §3.1 Categories — the five territories
+// ---------------------------------------------------------------------------
+
+export type CategoryId = 'aspect' | 'frames' | 'connectors' | 'applied' | 'checkpoints';
+
+export type MeridianCategory = {
+  id: CategoryId;
+  /** bilingual header */
+  zh: string;
+  en: string;
+  /** CSS var stem: territory fill/stroke + filter pill tint */
+  colorVar: 'jade' | 'cinnabar' | 'indigo' | 'plum' | 'gold';
+};
+
+/** Territory order on canvas + in the filter pill bar. */
+export const MERIDIAN_CATEGORIES: readonly MeridianCategory[] = [
+  { id: 'aspect', zh: '动相与时态', en: 'Aspect & Time', colorVar: 'jade' },
+  { id: 'frames', zh: '核心句式', en: 'Core Frames', colorVar: 'cinnabar' },
+  { id: 'connectors', zh: '逻辑连词', en: 'Connectors & Flow', colorVar: 'indigo' },
+  { id: 'applied', zh: '语用与演练', en: 'Applied Practice', colorVar: 'plum' },
+  { id: 'checkpoints', zh: '考级关隘', en: 'HSK Checkpoints', colorVar: 'gold' },
+];
+
+export const CATEGORY_IDS: readonly CategoryId[] = MERIDIAN_CATEGORIES.map((c) => c.id);
+
+/** Resolves CSS variable names for a category (stroke + soft fill). */
+export function categoryColorVars(colorVar: MeridianCategory['colorVar']): { stroke: string; soft: string } {
+  switch (colorVar) {
+    case 'plum':
+      return { stroke: 'var(--accent-plum)', soft: 'var(--accent-plum-soft)' };
+    case 'gold':
+      return { stroke: 'var(--accent-gold)', soft: 'var(--accent-gold-soft)' };
+    default:
+      return { stroke: `var(${colorVar})`, soft: `var(--${colorVar}-soft)` };
+  }
+}
+
+// --- classifier keyword tables (exported for tests) ------------------------
+
+/** 了 | 过 | 着 | 起来 | 下去 | 持续 | 动态 → aspect */
+export const ASPECT_KEYWORDS: readonly string[] = [
+  '起来', '下去', '持续', '动态', '时态', '经历体', 'aspect', 'tense', 'progressive',
+  '了', '过', '着',
+];
+
+/** 把 | 被 | 对…来说 | 当…时候 | 句式 | 把字句 | 被字句 → frames */
+export const FRAMES_KEYWORDS: readonly string[] = [
+  '把字句', '被字句', '对…来说', '对……来说', '当…时候', '当……的时候', '句式', '字句',
+  'frame', 'word order', 'formula',
+  '把', '被',
+];
+
+/** 虽然 | 既然 | 越 | 更 | 因为 | 所以 | 如果 | 连词 | connectors → connectors */
+export const CONNECTORS_KEYWORDS: readonly string[] = [
+  '虽然', '既然', '因为', '所以', '如果', '连词', '即使', '尽管', '只要', '无论',
+  '而且', '并且', 'connector', 'concessive', 'conditional',
+  '越', '更',
+];
+
+/** exam / HSK checkpoint titles → checkpoints territory */
+export const CHECKPOINT_KEYWORDS: readonly string[] = [
+  '考级', '考试', '模拟考', '考场', '测验', '试卷', '关隘', '备考',
+  'checkpoint', 'exam', 'mock', 'final test',
+];
+
+/** longest-first keyword scan (multi-char markers beat single-char noise). */
+function matchKeywords(text: string, keywords: readonly string[]): string | null {
+  if (!text) return null;
+  for (const kw of keywords) {
+    if (kw.length >= 2 && text.includes(kw)) return kw;
+  }
+  for (const kw of keywords) {
+    if (kw.length < 2 && text.includes(kw)) return kw;
+  }
+  return null;
+}
+
+function firstCJK(text: string): string | undefined {
+  const m = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/.exec(text);
+  return m?.[0];
+}
+
+// ---------------------------------------------------------------------------
+// §3.2 Archetypes — six rich neuron medallions
+// ---------------------------------------------------------------------------
+
+export type LessonArchetype = 'grammar' | 'vocab' | 'reading' | 'speaking' | 'tutor' | 'checkpoint';
+
+export const ARCHETYPE_LABELS: Record<LessonArchetype, { zh: string; en: string }> = {
+  grammar: { zh: '语法', en: 'Grammar' },
+  vocab: { zh: '词汇', en: 'Vocabulary' },
+  reading: { zh: '阅读', en: 'Reading' },
+  speaking: { zh: '口语', en: 'Speaking' },
+  tutor: { zh: '问师', en: 'Tutor' },
+  checkpoint: { zh: '考级', en: 'Checkpoint' },
+};
+
+/** The lesson slice every archetype/category derivation needs. */
+export type MeridianLessonShape = Pick<
+  LessonRow,
+  'title' | 'level' | 'grammarRefs' | 'targetVocab' | 'blocks' | 'kind' | 'source'
+>;
+
+function exerciseDimensions(lesson: MeridianLessonShape): { reading: number; speaking: number } {
+  let reading = 0;
+  let speaking = 0;
+  for (const b of lesson.blocks ?? []) {
+    if (b.type !== 'exercise') continue;
+    if (b.exercise.dimension === 'reading') reading += 1;
+    if (
+      b.exercise.kind === 'speaking' ||
+      b.exercise.dimension === 'pronunciation' ||
+      b.exercise.dimension === 'tones'
+    ) {
+      speaking += 1;
+    }
+  }
+  return { reading, speaking };
+}
+
+const READING_TITLE_RE = /阅读|读物|读本|reading|passage/i;
+const SPEAKING_TITLE_RE = /口语|发音|声调|朗读|音律|speaking|tone/i;
+const TUTOR_TITLE_RE = /问师|导师|会话|问答|tutor|conversation/i;
+const EXAM_TITLE_RE = /考级|考试|模拟考|考场|测验|试卷|关隘|备考|checkpoint|exam|mock|final test/i;
+const GRAMMAR_TITLE_RE = /语法|grammar|pattern|句式|字句/i;
+
+/**
+ * Deterministic archetype derivation (spec §3.2):
+ *   exam signature → checkpoint · speaking exercises/title → speaking ·
+ *   tutor title → tutor · reading material (title or a dialogue block) →
+ *   reading · vocab-dense (targetVocab ≥ 6, few grammar refs, no grammar
+ *   title) → vocab · else grammar. Pure — same input, same output, every call.
+ */
+export function archetypeForLesson(lesson: MeridianLessonShape): LessonArchetype {
+  const title = lesson.title ?? '';
+  if (EXAM_TITLE_RE.test(title)) return 'checkpoint';
+  const dims = exerciseDimensions(lesson);
+  if (dims.speaking > 0 || SPEAKING_TITLE_RE.test(title)) return 'speaking';
+  if (TUTOR_TITLE_RE.test(title)) return 'tutor';
+  const hasDialogue = (lesson.blocks ?? []).some((b) => b.type === 'dialogue' && b.lines.length >= 4);
+  if (READING_TITLE_RE.test(title) || hasDialogue) return 'reading';
+  const grammarRefs = lesson.grammarRefs ?? [];
+  const vocabDense =
+    (lesson.targetVocab ?? []).length >= 6 &&
+    grammarRefs.length <= 2 &&
+    !grammarRefs.some((r) => /^G-/.test(r)) &&
+    !GRAMMAR_TITLE_RE.test(title);
+  if (vocabDense) return 'vocab';
+  return 'grammar';
+}
+
+/**
+ * Deterministic 5-territory classifier (spec §3.1):
+ *   1. exam/HSK checkpoint signature (or checkpoint archetype) → checkpoints;
+ *   2. practice kind, or reading/speaking/tutor archetypes → applied;
+ *   3. keyword scan (grammarRefs first — they are the authoritative signal —
+ *      then title+level), tables in priority aspect → frames → connectors;
+ *   4. sensible default: frames.
+ */
+export function classifyLessonCategory(lesson: MeridianLessonShape): CategoryId {
+  const title = lesson.title ?? '';
+  const level = lesson.level ?? '';
+  const archetype = archetypeForLesson(lesson);
+  if (archetype === 'checkpoint' || matchKeywords(`${title} ${level}`, CHECKPOINT_KEYWORDS)) {
+    return 'checkpoints';
+  }
+  if (lesson.kind === 'practice' || archetype === 'reading' || archetype === 'speaking' || archetype === 'tutor') {
+    return 'applied';
+  }
+  const refsText = (lesson.grammarRefs ?? []).join(' · ');
+  const titleText = `${title} ${level}`;
+  const tables: readonly [readonly string[], CategoryId][] = [
+    [ASPECT_KEYWORDS, 'aspect'],
+    [FRAMES_KEYWORDS, 'frames'],
+    [CONNECTORS_KEYWORDS, 'connectors'],
+  ];
+  if (matchKeywords(refsText, CHECKPOINT_KEYWORDS)) return 'checkpoints';
+  for (const [keywords, category] of tables) {
+    if (matchKeywords(refsText, keywords)) return category;
+  }
+  for (const [keywords, category] of tables) {
+    if (matchKeywords(titleText, keywords)) return category;
+  }
+  return 'frames';
+}
+
+/** Category metadata lookup (bilingual header + color). */
+export function meridianCategoryOf(id: CategoryId): MeridianCategory {
+  return MERIDIAN_CATEGORIES.find((c) => c.id === id) ?? MERIDIAN_CATEGORIES[1];
+}
+
+// --- node dressing: focal glyph, bilingual micro-labels, difficulty dots ---
+
+/** The single Hanzi at the medallion center: first CJK of grammarRefs → title → vocab → 学. */
+export function focalGlyphFor(lesson: MeridianLessonShape): string {
+  for (const ref of lesson.grammarRefs ?? []) {
+    const c = firstCJK(ref);
+    if (c) return c;
+  }
+  const fromTitle = firstCJK(lesson.title ?? '');
+  if (fromTitle) return fromTitle;
+  for (const v of lesson.targetVocab ?? []) {
+    const c = firstCJK(v.word);
+    if (c) return c;
+  }
+  return '学';
+}
+
+/** Bilingual micro-label under every medallion: zh short title + en level. */
+export function nodeMicroLabels(lesson: Pick<LessonRow, 'title' | 'level'>): { zh: string; en: string } {
+  return { zh: truncateLabel(lesson.title ?? '', 18), en: truncateLabel(lesson.level || '—', 14) };
+}
+
+/** 1–4 difficulty dots from the v5 tier (default standard = 2 dots). */
+export function difficultyDots(lesson: Pick<LessonRow, 'difficulty' | 'level'>): number {
+  switch (lesson.difficulty) {
+    case 'foundational':
+      return 1;
+    case 'standard':
+      return 2;
+    case 'challenging':
+      return 3;
+    case 'stretch':
+      return 4;
+    default:
+      return 2;
+  }
+}
+
+// --- status overlays: staged + recommended ----------------------------------
+
+/**
+ * Staged overlay predicate: does any pending AI changeset text mention this
+ * lesson's topic (title / grammar refs / target words)? Pure — the component
+ * feeds the pending changeset summaries + addition lines in.
+ */
+export function isStagedForLesson(
+  lesson: Pick<LessonRow, 'title' | 'grammarRefs' | 'targetVocab'>,
+  stagedTexts: readonly string[],
+): boolean {
+  if (!stagedTexts.length) return false;
+  const tokens = new Set<string>();
+  const title = (lesson.title ?? '').trim();
+  if (title.length >= 3) tokens.add(title);
+  for (const ref of lesson.grammarRefs ?? []) {
+    const r = ref.trim();
+    if (r) tokens.add(r);
+  }
+  for (const v of (lesson.targetVocab ?? []).slice(0, 12)) {
+    const w = v.word.trim();
+    if (w.length >= 2) tokens.add(w);
+  }
+  for (const text of stagedTexts) {
+    if (!text) continue;
+    for (const token of tokens) {
+      if (text.includes(token)) return true;
+    }
+  }
+  return false;
+}
+
+/** Visual overlay precedence: mastered seal > staged ants > halo > arc > quiet. */
+export type NeuronOverlay = 'mastered' | 'staged' | 'recommended' | 'in-progress' | 'not-started';
+
+export function neuronOverlay(info: {
+  status: LessonNodeStatus;
+  recommended?: boolean;
+  staged?: boolean;
+}): NeuronOverlay {
+  if (info.status === 'completed') return 'mastered';
+  if (info.staged) return 'staged';
+  if (info.recommended) return 'recommended';
+  if (info.status === 'in-progress') return 'in-progress';
+  return 'not-started';
+}
+
+// ---------------------------------------------------------------------------
+// §3.3 Typed synaptic edge codes — the meridian visual grammar
+// (EDGE_STYLES above stays the legacy token table for the skill tree +
+//  database views; these five codes + stone drive the network canvas)
+// ---------------------------------------------------------------------------
+
+export type SynapseEdgeCode = {
+  /** color family key (legend + arrowhead color) */
+  key: 'ink' | 'jade' | 'indigo' | 'cinnabar' | 'gold' | 'stone';
+  stroke: string;
+  /** '' = solid */
+  dash: string;
+  width: number;
+  label: string;
+  /** arrowhead shape per type */
+  marker: 'triangle' | 'chevron' | 'dot';
+};
+
+/** prerequisite solid ink · continuation jade · deepens thick indigo · contrasts dashed cinnabar · branch dotted gold. */
+export const SYNAPSE_EDGE_CODES: Record<LessonRelationType, SynapseEdgeCode> = {
+  prerequisite: { key: 'ink', stroke: 'var(--ink-2)', dash: '', width: 2, label: 'Prerequisite 先修', marker: 'triangle' },
+  continuation: { key: 'jade', stroke: 'var(--jade)', dash: '', width: 2, label: 'Continuation 承续', marker: 'triangle' },
+  deepens: { key: 'indigo', stroke: 'var(--indigo)', dash: '', width: 2.6, label: 'Deepens 深究', marker: 'triangle' },
+  contrasts: { key: 'cinnabar', stroke: 'var(--cinnabar)', dash: '5 4', width: 2, label: 'Contrasts 对照', marker: 'chevron' },
+  branch: { key: 'gold', stroke: 'var(--accent-gold)', dash: '2 4', width: 2, label: 'Branch 分流', marker: 'dot' },
+  related: { key: 'stone', stroke: 'var(--ink-3)', dash: '', width: 1.25, label: 'Related 关联', marker: 'triangle' },
+};
+
+export function synapseEdgeCodeFor(relationType: LessonRelationType): SynapseEdgeCode {
+  return SYNAPSE_EDGE_CODES[relationType] ?? SYNAPSE_EDGE_CODES.related;
+}
+
+// ---------------------------------------------------------------------------
+// §3.3 Synapse chain — upstream prerequisite chain + downstream unlock tree
+// ---------------------------------------------------------------------------
+
+/** Edge types that carry pedagogical flow (contrasts/related never fire). */
+export const SYNAPSE_CHAIN_EDGE_TYPES: readonly LessonRelationType[] = [
+  'prerequisite',
+  'continuation',
+  'deepens',
+  'branch',
+];
+
+/**
+ * Transitive upstream + downstream neighborhood of a lesson over the chain
+ * edge types (BFS both directions). `contrasts` and `related` edges are
+ * deliberately excluded — a contrast does not unlock anything.
+ */
+export function synapseChain(lessonId: string, relations: LessonRelationRow[]): Set<string> {
+  const types = new Set<string>(SYNAPSE_CHAIN_EDGE_TYPES);
+  const up = new Map<string, string[]>();
+  const down = new Map<string, string[]>();
+  for (const r of relations) {
+    if (!types.has(r.relationType)) continue;
+    if (!down.has(r.fromLessonId)) down.set(r.fromLessonId, []);
+    down.get(r.fromLessonId)?.push(r.toLessonId);
+    if (!up.has(r.toLessonId)) up.set(r.toLessonId, []);
+    up.get(r.toLessonId)?.push(r.fromLessonId);
+  }
+  const out = new Set<string>([lessonId]);
+  const walk = (start: string, adj: Map<string, string[]>) => {
+    const queue = [start];
+    const seen = new Set<string>([start]);
+    while (queue.length) {
+      const cur = queue.shift() as string;
+      for (const next of adj.get(cur) ?? []) {
+        if (!seen.has(next)) {
+          seen.add(next);
+          out.add(next);
+          queue.push(next);
+        }
+      }
+    }
+  };
+  walk(lessonId, up);
+  walk(lessonId, down);
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// §3.3 Three deterministic layouts — category islands · HSK bands · mastery rings
+// ---------------------------------------------------------------------------
+
+export type MeridianLayoutMode = 'category' | 'hsk' | 'mastery';
+
+export type MeridianLayoutNode = {
+  lessonId: string;
+  x: number;
+  y: number;
+  category: CategoryId;
+  archetype: LessonArchetype;
+  /** HSK band (0 = general / unlabelled) */
+  band: number;
+  /** mastery ring: 0 = mastered core · 1 = in progress · 2 = upcoming (mastery mode) */
+  ring: number;
+  /** rank inside the mastery ring — sorted by percent DESC (mastery mode) */
+  ringRank: number;
+};
+
+export type MeridianTerritory = {
+  category: CategoryId;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  count: number;
+};
+
+export type MeridianBand = { band: number; x: number; label: string; count: number };
+
+export type MeridianRingGuide = { ring: number; rx: number; ry: number; label: string };
+
+export type MeridianLayout = {
+  mode: MeridianLayoutMode;
+  nodes: MeridianLayoutNode[];
+  territories: MeridianTerritory[];
+  bands: MeridianBand[];
+  rings: MeridianRingGuide[];
+  width: number;
+  height: number;
+};
+
+const MERIDIAN_METRICS = {
+  pad: 56,
+  /** node spacing inside a territory island */
+  cellW: 196,
+  cellH: 150,
+  /** territory padding: label headroom + side breathing */
+  territoryPadX: 44,
+  territoryHead: 66,
+  territoryFoot: 26,
+  /** island flow gap */
+  islandGapX: 64,
+  islandGapY: 72,
+  /** HSK band column width (sub-columns sit at +150) */
+  bandColW: 300,
+  bandSubColW: 150,
+  bandCellH: 138,
+  bandMaxRows: 9,
+  /** mastery ring radii (elliptical, squashed vertically) + label allowance */
+  ringRx: [170, 330, 490] as const,
+  ringRy: [135, 280, 425] as const,
+  /** room for the micro-labels + difficulty dots below the bottom medallions */
+  ringLabelPad: 96,
+} as const;
+
+/** "HSK 3" / "hsk-3" → 3 · anything else → 0 (general). */
+export function hskBandOf(lesson: Pick<LessonRow, 'level' | 'title'>): number {
+  const m = /hsk\s*(\d)/i.exec(`${lesson.level ?? ''} ${lesson.title ?? ''}`);
+  return m ? Number(m[1]) : 0;
+}
+
+function masteryRingOf(info: Pick<LessonNodeInfo, 'status' | 'percent'> | undefined): number {
+  if (!info) return 2;
+  if (info.status === 'completed') return 0;
+  if (info.status === 'in-progress') return 1;
+  return 2;
+}
+
+const byCreatedStable = (a: LessonRow, b: LessonRow) =>
+  a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/**
+ * The three deterministic meridian layouts. No physics, no Math.random —
+ * identical inputs render byte-identical positions (tests assert this).
+ *   'category' — five territory islands, 2 per row, nodes on an inside grid;
+ *   'hsk'      — one column per HSK band (ascending, general last), members
+ *                stacked by (createdAt, id), wrapping into sub-columns;
+ *   'mastery'  — three concentric elliptical rings: mastered core,
+ *                in-progress, upcoming; members sorted by percent DESC.
+ */
+export function layoutMeridianNetwork(
+  mode: MeridianLayoutMode,
+  lessons: LessonRow[],
+  statuses: Map<string, Pick<LessonNodeInfo, 'status' | 'percent'>>,
+): MeridianLayout {
+  const sorted = [...lessons].sort(byCreatedStable);
+  const base = sorted.map((l) => {
+    const info = statuses.get(l.id);
+    return {
+      lesson: l,
+      category: classifyLessonCategory(l),
+      archetype: archetypeForLesson(l),
+      band: hskBandOf(l),
+      ring: masteryRingOf(info),
+      percent: info?.percent ?? 0,
+    };
+  });
+
+  if (mode === 'hsk') return layoutByHsk(base);
+  if (mode === 'mastery') return layoutByMastery(base);
+  return layoutByCategory(base);
+}
+
+type BaseNode = {
+  lesson: LessonRow;
+  category: CategoryId;
+  archetype: LessonArchetype;
+  band: number;
+  ring: number;
+  percent: number;
+};
+
+function layoutByCategory(base: BaseNode[]): MeridianLayout {
+  const { pad, cellW, cellH, territoryPadX, territoryHead, territoryFoot, islandGapX, islandGapY } =
+    MERIDIAN_METRICS;
+  const territories: MeridianTerritory[] = [];
+  const nodes: MeridianLayoutNode[] = [];
+
+  const occupied = MERIDIAN_CATEGORIES.filter((c) => base.some((b) => b.category === c.id));
+  const sized = occupied.map((cat) => {
+    const members = base.filter((b) => b.category === cat.id);
+    const cols = Math.min(3, members.length);
+    const rows = Math.max(1, Math.ceil(members.length / cols));
+    return {
+      cat,
+      members,
+      cols,
+      rows,
+      w: territoryPadX * 2 + cols * cellW,
+      h: territoryHead + rows * cellH + territoryFoot,
+    };
+  });
+
+  const placeNodes = (t: (typeof sized)[number], territory: MeridianTerritory) => {
+    t.members.forEach((m, i) => {
+      const col = i % t.cols;
+      const row = Math.floor(i / t.cols);
+      nodes.push({
+        lessonId: m.lesson.id,
+        x: territory.x + territoryPadX + cellW / 2 + col * cellW,
+        y: territory.y + territoryHead + cellH / 2 + row * cellH,
+        category: m.category,
+        archetype: m.archetype,
+        band: m.band,
+        ring: m.ring,
+        ringRank: i,
+      });
+    });
+  };
+
+  if (sized.length === 5) {
+    // the prototype arrangement: 2×2 islands + the gold checkpoint column
+    // stretched along the right edge (no empty bottom-right quadrant)
+    const [t0, t1, t2, t3, t4] = sized;
+    const row1H = Math.max(t0.h, t1.h);
+    const row2H = Math.max(t2.h, t3.h);
+    const x0 = pad;
+    const x1 = pad + t0.w + islandGapX;
+    const x2 = pad;
+    const y2 = pad + row1H + islandGapY;
+    const x4 = Math.max(x1 + t1.w, x2 + t3.w) + islandGapX;
+    const spanH = row1H + islandGapY + row2H;
+    const plan: [typeof t0, MeridianTerritory][] = [
+      [t0, { category: t0.cat.id, x: x0, y: pad, w: t0.w, h: t0.h, count: t0.members.length }],
+      [t1, { category: t1.cat.id, x: x1, y: pad, w: t1.w, h: t1.h, count: t1.members.length }],
+      [t2, { category: t2.cat.id, x: x2, y: y2, w: t2.w, h: t2.h, count: t2.members.length }],
+      [t3, { category: t3.cat.id, x: x2 + t2.w + islandGapX, y: y2, w: t3.w, h: t3.h, count: t3.members.length }],
+      [t4, { category: t4.cat.id, x: x4, y: pad, w: t4.w, h: Math.max(t4.h, spanH), count: t4.members.length }],
+    ];
+    for (const [t, territory] of plan) {
+      placeNodes(t, territory);
+      territories.push(territory);
+    }
+  } else {
+    // island flow: 2 per row
+    let x = pad;
+    let y = pad;
+    let rowMaxH = 0;
+    sized.forEach((t, index) => {
+      const territory: MeridianTerritory = { category: t.cat.id, x, y, w: t.w, h: t.h, count: t.members.length };
+      placeNodes(t, territory);
+      territories.push(territory);
+      rowMaxH = Math.max(rowMaxH, t.h);
+      const rowSlot = index % 2;
+      if (rowSlot === 0 && index + 1 < sized.length) {
+        x += t.w + islandGapX;
+      } else {
+        x = pad;
+        y += rowMaxH + islandGapY;
+        rowMaxH = 0;
+      }
+    });
+  }
+
+  const width = Math.max(
+    pad * 2,
+    ...territories.map((t) => t.x + t.w),
+  );
+  const height = Math.max(pad * 2, ...territories.map((t) => t.y + t.h));
+  return { mode: 'category', nodes, territories, bands: [], rings: [], width, height };
+}
+
+function layoutByHsk(base: BaseNode[]): MeridianLayout {
+  const { pad, bandColW, bandSubColW, bandCellH, bandMaxRows } = MERIDIAN_METRICS;
+  const bandsPresent = [...new Set(base.map((b) => b.band))]
+    .filter((b) => b !== 0)
+    .sort((a, b) => a - b);
+  if (base.some((b) => b.band === 0)) bandsPresent.push(0);
+  const bands: MeridianBand[] = [];
+  const nodes: MeridianLayoutNode[] = [];
+
+  let maxRowsUsed = 1;
+  bandsPresent.forEach((band, colIndex) => {
+    const members = base.filter((b) => b.band === band);
+    const x = pad + colIndex * bandColW;
+    const rowsUsed = Math.max(1, Math.min(members.length, bandMaxRows));
+    maxRowsUsed = Math.max(maxRowsUsed, rowsUsed);
+    bands.push({
+      band,
+      x,
+      label: band === 0 ? 'General 综合' : `HSK ${band}`,
+      count: members.length,
+    });
+    members.forEach((m, i) => {
+      const subCol = Math.floor(i / bandMaxRows);
+      nodes.push({
+        lessonId: m.lesson.id,
+        x: x + subCol * bandSubColW,
+        y: pad + 44 + (i % bandMaxRows) * bandCellH + bandCellH / 2,
+        category: m.category,
+        archetype: m.archetype,
+        band: m.band,
+        ring: m.ring,
+        ringRank: i,
+      });
+    });
+  });
+
+  const subCols = bands.map(
+    (b) => Math.max(1, Math.ceil(b.count / bandMaxRows)) * bandSubColW,
+  );
+  const width =
+    pad * 2 + Math.max(0, bandsPresent.length - 1) * bandColW + Math.max(bandSubColW, ...subCols);
+  // + 44 header + label/dot allowance below the last medallions
+  const height = pad + 44 + maxRowsUsed * bandCellH + 82;
+  return { mode: 'hsk', nodes, territories: [], bands, rings: [], width, height };
+}
+
+function layoutByMastery(base: BaseNode[]): MeridianLayout {
+  const { ringRx, ringRy, ringLabelPad } = MERIDIAN_METRICS;
+  const rings: MeridianRingGuide[] = [
+    { ring: 0, rx: ringRx[0], ry: ringRy[0], label: 'Mastered core 已臻' },
+    { ring: 1, rx: ringRx[1], ry: ringRy[1], label: 'In progress 修习' },
+    { ring: 2, rx: ringRx[2], ry: ringRy[2], label: 'Upcoming 未启' },
+  ];
+  const nodes: MeridianLayoutNode[] = [];
+  const cx = ringRx[2] + ringLabelPad;
+  const cy = ringRy[2] + ringLabelPad;
+
+  for (const ring of [0, 1, 2] as const) {
+    const members = base
+      .filter((b) => b.ring === ring)
+      .sort((a, b) => b.percent - a.percent || byCreatedStable(a.lesson, b.lesson));
+    const n = Math.max(1, members.length);
+    members.forEach((m, i) => {
+      // half-step rotation per ring keeps neighbouring rings from aligning
+      // radially — labels never stack through the same spoke
+      const angle = (Math.PI * 2 * i) / n - Math.PI / 2 + (ring * Math.PI) / n;
+      nodes.push({
+        lessonId: m.lesson.id,
+        x: cx + Math.cos(angle) * ringRx[ring],
+        y: cy + Math.sin(angle) * ringRy[ring],
+        category: m.category,
+        archetype: m.archetype,
+        band: m.band,
+        ring,
+        ringRank: i,
+      });
+    });
+  }
+
+  return {
+    mode: 'mastery',
+    nodes,
+    territories: [],
+    bands: [],
+    rings,
+    width: (ringRx[2] + ringLabelPad) * 2,
+    height: (ringRy[2] + ringLabelPad) * 2,
+  };
+}
+
+/** Meridian positions by lessonId (edge endpoints + focus lookups). */
+export function meridianNodeMap(layout: MeridianLayout): Map<string, MeridianLayoutNode> {
+  return new Map(layout.nodes.map((n) => [n.lessonId, n]));
+}

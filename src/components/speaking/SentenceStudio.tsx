@@ -28,8 +28,8 @@ import { SectionLabel } from '@/components/ui/controls';
 import { Input } from '@/components/ui/controls';
 import { SpeakerButton } from '@/components/ui/SpeakerButton';
 import { KeycapHint, Toast } from '@/components/hwshared/bits';
-import { micDeniedRecoveryHint } from './useSpeakingRecorder';
 import { Mic, Square, AudioLines, ChevronLeft, ChevronRight, Search, RotateCw } from 'lucide-react';
+import { MicRecoveryCard } from './MicRecoveryCard';
 
 const CJK_RE = /[\u4e00-\u9fff]/;
 const TYPING_TAGS = ['INPUT', 'TEXTAREA', 'SELECT'];
@@ -216,6 +216,27 @@ export function SentenceStudio({ initialText }: { initialText?: string | null } 
   // failed self-assessment write: the rating the user chose + the real error
   const [selfSaveError, setSelfSaveError] = React.useState<{ rating: number; message: string } | null>(null);
   const [toast, setToast] = React.useState<string | null>(null);
+  // the offline self-assessment fallback section (MicRecoveryCard jumps here)
+  const selfAssessRef = React.useRef<HTMLElement | null>(null);
+
+  // stable helpers (declared before the default-phrase effect that uses them)
+  const resetRecording = React.useCallback(() => {
+    setLevels(null);
+    setDuration(null);
+    setTranscript(null);
+    setAsrError(null);
+    setSelfRating(null);
+    setSelfSaveError(null);
+  }, []);
+
+  const applyPhrase = React.useCallback(
+    (p: string) => {
+      setPhrase(p);
+      setPageIdx(0);
+      resetRecording();
+    },
+    [resetRecording],
+  );
 
   // default phrase: the deep-linked lesson sentence (?q=…) if provided, else
   // the FIRST REAL Tatoeba example of 学习 (loaded after mount).
@@ -253,7 +274,7 @@ export function SentenceStudio({ initialText }: { initialText?: string | null } 
     return () => {
       alive = false;
     };
-  }, [initialText]);
+  }, [initialText, applyPhrase]);
 
   const pages = React.useMemo(() => (phrase ? pagesOf(phrase) : []), [phrase]);
   // clamp during derivation (no effect needed)
@@ -275,21 +296,6 @@ export function SentenceStudio({ initialText }: { initialText?: string | null } 
       return { hanzi: ch, pinyin: marked[idx] ?? '', tone: toneOf(numbered[idx] ?? '') };
     });
   }, [page]);
-
-  const resetRecording = () => {
-    setLevels(null);
-    setDuration(null);
-    setTranscript(null);
-    setAsrError(null);
-    setSelfRating(null);
-    setSelfSaveError(null);
-  };
-
-  const applyPhrase = (p: string) => {
-    setPhrase(p);
-    setPageIdx(0);
-    resetRecording();
-  };
 
   // ---------------------------------------------------------------- recording
   const processBlob = async (blob: Blob) => {
@@ -645,33 +651,15 @@ export function SentenceStudio({ initialText }: { initialText?: string | null } 
             </p>
 
             {micGate ? (
-              <div
-                className="mt-3 rounded-card border border-ochre/40 bg-ochre-soft p-3 text-xs leading-relaxed text-ochre"
-                role="status"
-              >
-                {micGate === 'denied' ? (
-                  <>
-                    <p className="font-medium">Microphone access was denied for this site.</p>
-                    {/* same browser-specific recovery text AiSpeakingPractice shows (shared helper) */}
-                    <p className="mt-1">{micDeniedRecoveryHint()}</p>
-                    <div className="mt-1.5">
-                      <Button
-                        size="xs"
-                        variant="outline"
-                        onClick={() => void startRecording()}
-                        disabled={recState === 'requesting'}
-                      >
-                        <Mic size={12} /> Try again
-                      </Button>
-                    </div>
-                  </>
-                ) : (
-                  <p className="font-medium">Recording is unavailable in this browser/context — no getUserMedia.</p>
-                )}
-                <p className="mt-1.5">
-                  Pitch comparison needs your real recording, so nothing is simulated — honest self-assessment below.
-                </p>
-              </div>
+              <MicRecoveryCard
+                state={micGate}
+                onRetry={() => void startRecording()}
+                retrying={recState === 'requesting'}
+                onSelfAssess={() =>
+                  selfAssessRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                }
+                className="mt-3"
+              />
             ) : null}
 
             {levels !== null ? (
@@ -732,7 +720,11 @@ export function SentenceStudio({ initialText }: { initialText?: string | null } 
 
           {/* self-assessment fallback (mic denied) */}
           {micGate ? (
-            <section aria-label="Self assessment fallback" className="rounded-card border border-hairline bg-surface p-4">
+            <section
+              ref={selfAssessRef}
+              aria-label="Self assessment fallback"
+              className="rounded-card border border-hairline bg-surface p-4"
+            >
               <SectionLabel className="mb-2">Self-assessment (pinyin shown above)</SectionLabel>
               <div className="flex flex-wrap gap-2">
                 {[1, 2, 3, 4].map((r) => (

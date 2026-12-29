@@ -1,18 +1,21 @@
 'use client';
 
 /**
- * Settings → Appearance 工坊 — the v5.5 chrome preferences.
+ * Settings → Appearance 工坊 — the V5 chrome preferences.
  *
- * Four groups of instant, persisted option cards:
- *   · Design skin (设计)   — Sanctuary 宣纸 vs Classic 石纸       → ChromeProvider
- *   · Navigation (导航)    — 行图 Architectural Atlas vs 侧栏    → ChromeProvider
- *   · Chrome pinyin (拼音) — Micro Pinyin vs Hover Only           → ChromeProvider
- *   · Theme (主题)         — 宣纸素笺 Day / 漆夜华灯 Night / 随系统 → ThemeProvider
+ * Five groups of instant, persisted option cards:
+ *   · Variant (变体)     — V1 Classic Scholar 素学 / V2 Courtyard Atlas
+ *                          庭园行图 / V3 Living Sanctuary 千里书院 (default)
+ *   · Motion (动静)      — Full Motion 生 / Reduced Motion 静
+ *   · Navigation (导航)   — 行图 Architectural Atlas vs 侧栏 Sidebar
+ *   · Hanzi pinyin (拼音)— Micro Pinyin vs Hover Only
+ *   · Theme (主题)       — 宣纸素笺 Day / 漆夜华灯 Night / 随系统
  *
  * This tab owns no storage: every write goes through the providers, which
  * paint the <html> attributes instantly and persist both to localStorage
- * and the Dexie settings row. Navigation and pinyin are Sanctuary-skin
- * features — under the classic skin both groups lock with an honest note.
+ * and the Dexie settings row. Navigation and pinyin are atlas-chrome
+ * features — under V1 both groups lock with an honest note (V1 always
+ * renders the classic sidebar rail).
  */
 import * as React from 'react';
 import { Check } from 'lucide-react';
@@ -22,47 +25,24 @@ import { useChrome } from '@/components/shell/ChromeProvider';
 import { useTheme } from '@/components/shell/ThemeProvider';
 
 export function AppearanceTab() {
-  const { uiSkin, navMode, pinyinMode, setUiSkin, setNavMode, setPinyinMode } = useChrome();
+  const { variant, navMode, pinyinMode, reducedMotion, setVariant, setNavMode, setPinyinMode, setReducedMotion } = useChrome();
   const { theme, setTheme } = useTheme();
-  const classicLock = uiSkin === 'classic';
+  const classicLock = variant === 'v1';
 
   return (
     <div className="space-y-4 lg:space-y-6">
-      <SettingsCard title="Design skin" label="设计 · Design system">
-        <div className="grid grid-cols-2 gap-3">
+      <SettingsCard title="Variant" label="变体 · Design">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <OptionCard
-            active={uiSkin === 'sanctuary'}
-            onSelect={() => setUiSkin('sanctuary')}
-            ariaLabel="Design skin: Sanctuary"
+            active={variant === 'v1'}
+            onSelect={() => setVariant('v1')}
+            ariaLabel="Variant: V1 Classic Scholar"
             title={
               <>
-                Sanctuary <span className="font-hanzi">宣纸</span>
+                Classic Scholar <span className="font-hanzi">素学</span>
               </>
             }
-            caption="The living Pan-Chinese design system — monument atlas, hanzi chrome, scholar popovers"
-            swatch={
-              <span
-                aria-hidden
-                className="flex h-11 w-full items-center justify-center rounded-chip border border-hairline"
-                style={{ background: 'linear-gradient(180deg, var(--bg-recessed), var(--bg-sheet))' }}
-              >
-                <span
-                  className="block h-4 w-4 rounded-[3px]"
-                  style={{ border: '1.5px solid var(--accent-gold)', background: 'var(--bg-sheet)' }}
-                />
-              </span>
-            }
-          />
-          <OptionCard
-            active={uiSkin === 'classic'}
-            onSelect={() => setUiSkin('classic')}
-            ariaLabel="Design skin: Classic"
-            title={
-              <>
-                Classic <span className="font-hanzi">石纸</span>
-              </>
-            }
-            caption="The original Stone-Paper studio UI, unchanged"
+            caption="Clean sidebar, crisp hairlines, zero ambient overhead"
             swatch={
               <span
                 aria-hidden
@@ -71,9 +51,85 @@ export function AppearanceTab() {
               />
             }
           />
+          <OptionCard
+            active={variant === 'v2'}
+            onSelect={() => setVariant('v2')}
+            ariaLabel="Variant: V2 Courtyard Atlas"
+            title={
+              <>
+                Courtyard Atlas <span className="font-hanzi">庭园行图</span>
+              </>
+            }
+            caption="2×2 architectural wings + static ink-wash backdrop"
+            swatch={
+              <span
+                aria-hidden
+                className="flex h-11 w-full items-center justify-center rounded-chip border border-hairline"
+                style={{ background: 'linear-gradient(180deg, var(--bg-recessed), var(--bg-sheet))' }}
+              >
+                <span
+                  className="block h-4 w-8 rounded-[3px]"
+                  style={{ border: '1.5px solid var(--accent-gold)', background: 'var(--bg-sheet)' }}
+                />
+              </span>
+            }
+          />
+          <OptionCard
+            active={variant === 'v3'}
+            onSelect={() => setVariant('v3')}
+            ariaLabel="Variant: V3 Living Sanctuary"
+            title={
+              <>
+                Living Sanctuary <span className="font-hanzi">千里书院</span>
+              </>
+            }
+            caption="Living wings + the 60fps living world (default)"
+            swatch={
+              <span
+                aria-hidden
+                className="flex h-11 w-full items-center justify-center rounded-chip border border-hairline"
+                style={{ background: 'linear-gradient(180deg, var(--bg-recessed), var(--bg-sheet))' }}
+              >
+                <span
+                  className="block h-4 w-4 rounded-full"
+                  style={{ border: '1.5px solid var(--accent-gold)', background: 'var(--bg-sheet)' }}
+                />
+              </span>
+            }
+          />
         </div>
         <MonoNote className="mt-3">
           Applies instantly — saved to this browser and your local settings row, no reload needed.
+        </MonoNote>
+      </SettingsCard>
+
+      <SettingsCard title="Motion" label="动静 · Ambient">
+        <div className="grid grid-cols-2 gap-3">
+          <OptionCard
+            active={!reducedMotion}
+            onSelect={() => setReducedMotion(false)}
+            ariaLabel="Motion: Full Motion"
+            title={
+              <>
+                Full Motion <span className="font-hanzi">生</span>
+              </>
+            }
+            caption="Living wings, the living world canvas, and every ambient micro-animation"
+          />
+          <OptionCard
+            active={reducedMotion}
+            onSelect={() => setReducedMotion(true)}
+            ariaLabel="Motion: Reduced Motion"
+            title={
+              <>
+                Reduced Motion <span className="font-hanzi">静</span>
+              </>
+            }
+            caption="Pauses every rAF loop and CSS/SVG animation — calm, battery-kind"
+          />
+        </div>
+        <MonoNote className="mt-3">
+          Also mirrored in the top bar (动静 pill). Honors your system reduced-motion preference by default.
         </MonoNote>
       </SettingsCard>
 
@@ -89,7 +145,7 @@ export function AppearanceTab() {
                 <span className="font-hanzi">行图</span> Architectural Atlas
               </>
             }
-            caption="The sanctuary's monument atlas home — browse by landmark"
+            caption="The courtyard atlas home — browse by landmark"
           />
           <OptionCard
             active={navMode === 'sidebar'}
@@ -101,12 +157,12 @@ export function AppearanceTab() {
                 <span className="font-hanzi">侧栏</span> Classic Sidebar
               </>
             }
-            caption="The classic Neo-Chinese sidebar rail, unchanged"
+            caption="The wing-grouped Neo-Chinese sidebar rail"
           />
         </div>
         {classicLock ? (
           <MonoNote className="mt-3">
-            Sanctuary skin only — the classic skin always shows the classic rail.
+            V1 Classic Scholar always shows the classic sidebar rail — atlas navigation is a V2/V3 feature.
           </MonoNote>
         ) : null}
       </SettingsCard>
@@ -132,7 +188,7 @@ export function AppearanceTab() {
         </div>
         {classicLock ? (
           <MonoNote className="mt-3">
-            Sanctuary skin only — the classic UI keeps its own labels.
+            V1 Classic Scholar keeps its own plain labels — living chrome is a V2/V3 feature.
           </MonoNote>
         ) : null}
       </SettingsCard>
@@ -194,7 +250,7 @@ function OptionCard({
   caption,
   swatch,
   ariaLabel,
-  lockTitle = 'Sanctuary skin only',
+  lockTitle = 'Not available in this variant',
 }: {
   active: boolean;
   disabled?: boolean;

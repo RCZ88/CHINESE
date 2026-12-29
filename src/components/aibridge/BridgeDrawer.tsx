@@ -461,7 +461,7 @@ function BridgeDrawerInner({
           <div role="group" aria-label="AI Copilot surfaces" className="flex overflow-hidden rounded-card border border-hairline">
             {([
               ['copilot', 'Copilot', 'The autonomous ai-autonomous-bundle copilot (v5.0)'],
-              ['relay', 'Relay 行枢', 'The V5 relay loop — hanzi.plan.v1 plan rounds, ask_human answers, task transfer, the bounded Mode B loop'],
+              ['relay', 'Relay 灵枢', 'The V5 relay loop — hanzi.plan.v1 plan rounds, ask_human answers, task transfer, the bounded Mode B loop'],
               ['task', 'Advanced Task', 'The legacy one-task manual exchange'],
             ] as const).map(([m, label, title]) => (
               <button
@@ -515,7 +515,11 @@ function BridgeDrawerInner({
               onApplied={onApplied}
             />
           ) : mode === 'relay' ? (
-            <RelayPasteDoor busy={busy} setBusy={setBusy} setActionError={setActionError} notify={notify} />
+            // the relay timeline (left rail + round stack) gets the full drawer
+            // width minus a hair — breaks into the tab's side padding only
+            <div className="-mx-3 w-[calc(100%+1.5rem)]">
+              <RelayPasteDoor busy={busy} setBusy={setBusy} setActionError={setActionError} notify={notify} />
+            </div>
           ) : (
             <TaskPanel
               request={request}

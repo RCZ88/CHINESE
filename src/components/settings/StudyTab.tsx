@@ -3,8 +3,8 @@
 /**
  * Settings → Study — session cadence, lesson difficulty preference, FSRS
  * desired retention, theme pointer, onboarding reset. All writes go through
- * the Dexie-backed settings store (the difficulty preference lives in
- * db.meta — the AppSettings type is lead-owned and stays untouched).
+ * the Dexie-backed settings store (AppSettings.difficultyDefault carries the
+ * lesson difficulty default; the lesson runner reads it via getSetting()).
  */
 import * as React from 'react';
 import { RotateCcw, Palette, Gauge } from 'lucide-react';
@@ -13,17 +13,20 @@ import { db } from '@/lib/db/db';
 import { Button } from '@/components/ui/button';
 import { Input, Segmented } from '@/components/ui/controls';
 import { SettingsCard, FieldRow, MonoNote, FeedbackLine } from '@/components/settings/SettingsCard';
-import {
-  getPreferredDifficultyDefault,
-  setPreferredDifficultyDefault,
-  type DifficultyPreference,
-} from '@/lib/lessons/difficulty';
-import { LESSON_DIFFICULTIES, LESSON_DIFFICULTY_LABELS } from '@/lib/domain/types';
+import { LESSON_DIFFICULTIES, LESSON_DIFFICULTY_LABELS, type LessonDifficulty } from '@/lib/domain/types';
 
 const SESSION_MIN = 6;
 const SESSION_MAX = 40;
 const RETENTION_MIN = 0.7;
 const RETENTION_MAX = 0.95;
+
+/** Chinese tier names for the bilingual segmented labels. */
+const TIER_ZH: Record<LessonDifficulty, string> = {
+  foundational: '基础',
+  standard: '标准',
+  challenging: '挑战',
+  stretch: '拔高',
+};
 
 export function StudyTab() {
   const { settings, update } = useSettings();
@@ -56,37 +59,22 @@ export function StudyTab() {
     setRetentionDraft(null);
   };
 
-  // ---- WS5: new-lesson difficulty preference (db.meta, default 'auto') ----
-  // 'auto' = the AI decides the tier per lesson; a fixed tier is surfaced to
-  // the lesson-generation prompt builders (handoff — those are WS1's files).
-  const [difficultyPref, setDifficultyPref] = React.useState<DifficultyPreference | null>(null);
+  // ---- v5.5: default lesson difficulty (AppSettings.difficultyDefault) ----
+  // 'auto' (智能) = the AI decides the tier per lesson; a fixed tier becomes
+  // every lesson's OPENING difficulty in the runner (the in-lesson toggle
+  // still wins for the lesson you are in).
+  const difficultyPref: 'auto' | LessonDifficulty = settings?.difficultyDefault ?? 'auto';
   const [difficultyNote, setDifficultyNote] = React.useState<string | null>(null);
   const [difficultyError, setDifficultyError] = React.useState<string | null>(null);
 
-  React.useEffect(() => {
-    let alive = true;
-    getPreferredDifficultyDefault()
-      .then((v) => {
-        if (alive) setDifficultyPref(v);
-      })
-      .catch(() => {
-        if (alive) setDifficultyPref('auto'); // honest fallback — Auto is the default
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  const changeDifficultyPref = async (v: DifficultyPreference) => {
+  const changeDifficultyPref = async (v: 'auto' | LessonDifficulty) => {
     setDifficultyError(null);
-    setDifficultyNote(null);
     try {
-      await setPreferredDifficultyDefault(v);
-      setDifficultyPref(v);
+      await update({ difficultyDefault: v });
       setDifficultyNote(
         v === 'auto'
           ? 'The AI will pick the tier per lesson.'
-          : `New-lesson generation will ask the AI for ${LESSON_DIFFICULTY_LABELS[v]} difficulty.`,
+          : `New lessons open at ${LESSON_DIFFICULTY_LABELS[v]} difficulty — the in-lesson toggle still wins.`,
       );
     } catch (err) {
       setDifficultyError(err instanceof Error ? err.message : 'Failed to save the preference.');
@@ -150,31 +138,36 @@ export function StudyTab() {
         </div>
       </SettingsCard>
 
-      <SettingsCard title="Lesson difficulty" label="Per lesson" badge={<Gauge size={14} className="text-ink-3" aria-hidden />}>
+      <SettingsCard title="Default difficulty 默认难度" label="Per lesson" badge={<Gauge size={14} className="text-ink-3" aria-hidden />}>
         <div className="space-y-3">
           <div className="min-w-0">
             <Segmented
-              value={difficultyPref ?? 'auto'}
+              value={difficultyPref}
               onChange={(v) => void changeDifficultyPref(v)}
               size="sm"
               options={[
-                { value: 'auto' as DifficultyPreference, label: 'Auto (AI Decides)', title: 'The AI picks the difficulty tier for each new lesson' },
+                {
+                  value: 'auto' as const,
+                  label: 'Auto (AI Decides) 智能',
+                  title: 'The AI picks the difficulty tier for each lesson',
+                },
                 ...LESSON_DIFFICULTIES.map((tier) => ({
-                  value: tier as DifficultyPreference,
-                  label: LESSON_DIFFICULTY_LABELS[tier],
-                  title: `Ask the AI for ${LESSON_DIFFICULTY_LABELS[tier]} difficulty on new lessons`,
+                  value: tier as 'auto' | LessonDifficulty,
+                  label: `${LESSON_DIFFICULTY_LABELS[tier]} ${TIER_ZH[tier]}`,
+                  title: `Open every lesson at ${LESSON_DIFFICULTY_LABELS[tier]} difficulty`,
                 })),
               ]}
             />
           </div>
           <p className="text-sm leading-relaxed text-ink-2">
-            Difficulty is chosen per lesson by the AI. Set a preference for new lessons, or adjust it any time inside the
-            lesson.
+            The tier lessons open at in the runner. Auto lets the AI decide per lesson; a fixed tier applies instantly
+            (pinyin, glosses and word banks re-scaffold), and the in-lesson control always wins for the lesson you are
+            in.
           </p>
-          {difficultyPref && difficultyPref !== 'auto' ? (
+          {difficultyPref !== 'auto' ? (
             <MonoNote>
-              stored as <span className="text-ink-2">prefs:defaultLessonDifficulty</span> — new-lesson prompts surface the
-              {` ${LESSON_DIFFICULTY_LABELS[difficultyPref]}`} tier; the live toggle inside each lesson always wins.
+              stored as <span className="text-ink-2">difficultyDefault</span> — the runner reads it on open; the live
+              toggle inside each lesson still wins.
             </MonoNote>
           ) : null}
           {difficultyNote ? <FeedbackLine tone="ok">{difficultyNote}</FeedbackLine> : null}

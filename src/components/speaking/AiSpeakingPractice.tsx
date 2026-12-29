@@ -29,7 +29,6 @@ import { speakingPracticeSchema } from '@/lib/speech/practice';
 import { coachingCue } from '@/lib/audio/f0';
 import { asrProviders } from '@/lib/providers/registry';
 import type { ProviderStatus } from '@/lib/providers/registry';
-import { pinyinForText } from '@/lib/pinyin/pinyin';
 import type { SpeakingExerciseRow } from '@/lib/domain/types';
 import { Button } from '@/components/ui/button';
 import { Input, Textarea, SectionLabel } from '@/components/ui/controls';
@@ -37,7 +36,8 @@ import { EmptyStateCard } from '@/components/ui/StateCards';
 import { SpeakerButton } from '@/components/ui/SpeakerButton';
 import { Toast } from '@/components/hwshared/bits';
 import { copyText } from '@/components/learn/toast';
-import { useSpeakingRecorder, micDeniedRecoveryHint, type RecordingResult } from './useSpeakingRecorder';
+import { useSpeakingRecorder, type RecordingResult } from './useSpeakingRecorder';
+import { MicRecoveryCard } from './MicRecoveryCard';
 import { Mic, Square, MicOff, Wand2, Pencil, Check, X, Copy, Save, Trash2, RotateCw, Volume2, ClipboardPaste, RefreshCw } from 'lucide-react';
 
 type GenState =
@@ -140,11 +140,13 @@ export function AiSpeakingPractice({ lessonLink }: { lessonLink?: LessonLink | n
   // failed local writes: surfaced inline with a Retry — never a silent `void` path
   const [saveError, setSaveError] = React.useState<string | null>(null);
   const [selfSaveError, setSelfSaveError] = React.useState<{ rating: number; message: string } | null>(null);
+  // the offline self-assessment fallback block (MicRecoveryCard jumps here)
+  const selfAssessRef = React.useRef<HTMLDivElement | null>(null);
   const asrObjRef = React.useRef<{ stop: () => void } | null>(null);
 
   // provider capability + saved drill count
   React.useEffect(() => {
-    setAsrStatus(asrProviders()[0] ?? null);
+    void Promise.resolve().then(() => setAsrStatus(asrProviders()[0] ?? null));
     db.speakingExercises
       .count()
       .then(setSavedCount)
@@ -728,35 +730,24 @@ export function AiSpeakingPractice({ lessonLink }: { lessonLink?: LessonLink | n
           <SectionLabel>Practise aloud</SectionLabel>
 
           {/* mic permission gate — actionable in every state */}
-          {mic.state !== 'granted' ? (
+          {mic.state === 'denied' || mic.state === 'unavailable' ? (
+            <MicRecoveryCard
+              state={mic.state}
+              onRetry={() => void mic.request()}
+              retrying={mic.requesting}
+              onSelfAssess={() =>
+                selfAssessRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+              }
+              className="mt-2"
+            />
+          ) : mic.state !== 'granted' ? (
             <div className="mt-2 rounded-card border border-hairline bg-rail px-3 py-2.5 text-xs text-ink-2">
-              {mic.state === 'unavailable' ? (
-                <>
-                  <p className="text-cinnabar">This browser/context does not expose getUserMedia — recording is unavailable.</p>
-                  <p className="mt-1 text-ink-3">
-                    You can still replay the model, read aloud, and self-assess below. For recording, use a modern browser over HTTPS (or localhost).
-                  </p>
-                </>
-              ) : mic.state === 'denied' ? (
-                <>
-                  <p className="text-cinnabar">Microphone access was previously denied for this site.</p>
-                  <p className="mt-1 leading-relaxed">{micDeniedRecoveryHint()}</p>
-                  <div className="mt-1.5">
-                    <Button size="xs" variant="outline" onClick={() => void mic.request()} disabled={mic.requesting}>
-                      <Mic size={12} /> Try again
-                    </Button>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <p>Recording needs microphone access — it stays on this device (offline-first; nothing is uploaded).</p>
-                  <div className="mt-1.5">
-                    <Button size="xs" variant="subtle" onClick={() => void mic.request()} disabled={mic.requesting}>
-                      <Mic size={12} /> {mic.requesting ? 'Requesting…' : 'Enable microphone'}
-                    </Button>
-                  </div>
-                </>
-              )}
+              <p>Recording needs microphone access — it stays on this device (offline-first; nothing is uploaded).</p>
+              <div className="mt-1.5">
+                <Button size="xs" variant="subtle" onClick={() => void mic.request()} disabled={mic.requesting}>
+                  <Mic size={12} /> {mic.requesting ? 'Requesting…' : 'Enable microphone'}
+                </Button>
+              </div>
             </div>
           ) : null}
 
@@ -808,7 +799,10 @@ export function AiSpeakingPractice({ lessonLink }: { lessonLink?: LessonLink | n
           ) : null}
 
           {/* manual self-assessment fallback */}
-          <div className="mt-3 rounded-card border border-hairline bg-rail p-3">
+          <div
+            ref={selfAssessRef}
+            className="mt-3 rounded-card border border-hairline bg-rail p-3"
+          >
             <p className="font-mono text-[10px] uppercase tracking-wide text-ink-3">self-assessment (writes a real attempts row)</p>
             <p className="mt-0.5 text-xs text-ink-2">
               How close was your spoken sentence to the model? 1 = struggled, 4 = confident and natural.

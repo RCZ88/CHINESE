@@ -296,6 +296,23 @@ export async function search(
     if (hits.length >= limit * 2) break;
   }
 
+  // 1b) Hanzi-containing compounds (v5.5 §5.1 breakdown fix): a hanzi term
+  // also surfaces the dictionary words that CONTAIN it in ANY position —
+  // searching 学 lists 学, 学习, 学生 (prefix) AND 大学, 学校, 同学
+  // (suffix/inner). Ranked below exact + prefix, frequency-boosted, capped.
+  if (CJK_RE.test(q)) {
+    let containsHits = 0;
+    const maxLen = [...q].length + 3;
+    for (const e of index ?? []) {
+      if (containsHits >= limit) break;
+      if (seen.has(e.word.s)) continue;
+      if (e.word.s.includes(q) && [...e.word.s].length <= maxLen) {
+        pushHit(e, 50 - Math.min(e.word.s.length, 8) + freqBoost(e.freq), 'hanzi');
+        containsHits++;
+      }
+    }
+  }
+
   // 2) Pinyin: numbered ("zhu4yi4"), tone-marked ("zhùyì"), or bare ("zhuyili")
   if (!CJK_RE.test(q)) {
     const qNoTone = lowerQ.replace(/[\s']/g, '');

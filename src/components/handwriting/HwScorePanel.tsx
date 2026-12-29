@@ -23,6 +23,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/lib/db/db';
 import type { HwAttemptRow } from '@/lib/domain/types';
 import { deriveCoverage } from '@/lib/hw/scoring';
+import { fireCeremony } from '@/lib/motion/ceremony';
 import { SectionLabel } from '@/components/ui/controls';
 import { cn } from '@/lib/utils';
 
@@ -161,6 +162,22 @@ export function HwScorePanel({ char }: { char: string | null }) {
     [char],
     undefined as HwAttemptRow[] | undefined,
   );
+
+  // V5 Dragon Ceremony — fire once per NEW high-scoring attempt (≥ 82/100).
+  const firedRef = React.useRef<string | null>(null);
+  const latestId = rows && rows.length ? rows[rows.length - 1].id : null;
+  const latestOverall = rows && rows.length ? rows[rows.length - 1].accuracyScore : null;
+  React.useEffect(() => {
+    if (!latestId || firedRef.current === latestId) return;
+    firedRef.current = latestId;
+    if (latestOverall !== null && latestOverall >= 82) {
+      fireCeremony({
+        kind: 'calligraphy-high',
+        title: '书法印成 · Calligraphy Honored',
+        subtitle: `${char} — ${latestOverall}/100`,
+      });
+    }
+  }, [latestId, latestOverall, char]);
 
   if (!char) return null;
 

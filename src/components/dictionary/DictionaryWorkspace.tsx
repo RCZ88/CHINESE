@@ -4,21 +4,37 @@
  * DictionaryWorkspace — Character Lab 字海 (62/38 split).
  *
  * Left: large autofocus search (hanzi / numbered or tone-marked pinyin /
- * English), the v5.5 multi-hanzi breakdown strip (one tile per unique CJK
- * character of the query — mastery dot + char + pinyin, click to inspect),
- * All|Words|Characters mode segments, index status caption, word result rows
- * + Tian-Zi-Ge character grid. Right dock: word/character detail with in-panel
- * navigation history (back button) — the deep-dive (深究) lives there, never
- * on the rows. ?q= and ?grammar= URL params from the CommandPalette are
- * honored (grammar patterns get an honest notice — the grammar bank ships
- * with lessons, not the dictionary).
+ * English), the v5.5 multi-hanzi breakdown strip (per-WORD segmentation — one
+ * chip per dictionary-verified word segment of the query, e.g. 我想学习中文 →
+ * 我 · 想 · 学习 · 中文 — plus per-character chips, mastery dots, click to
+ * search), All|Words|Characters mode segments, index status caption, word
+ * result rows + Tian-Zi-Ge character grid. Right dock: word/character detail
+ * with in-panel navigation history (back button) — the deep-dive (深究) lives
+ * there, never on the rows. ?q= and ?grammar= URL params from the
+ * CommandPalette are honored (grammar patterns get an honest notice — the
+ * grammar bank ships with lessons, not the dictionary).
+ *
+ * §5.1 breakdown fix: `sentenceQuery` (the full typed input driving the strip)
+ * is DECOUPLED from `activeSearchTerm` (the term queried against the offline
+ * index). Typing updates both; clicking a chip updates ONLY activeSearchTerm —
+ * the chip click runs the exact same full search pipeline as typing the term
+ * manually (exact entry + prefix words + every compound containing the term),
+ * while the strip stays visible with the active chip highlighted. A reset
+ * chip restores the full-sentence view.
  */
 import * as React from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ArrowLeft, Search } from 'lucide-react';
+import { ArrowLeft, Search, Undo2 } from 'lucide-react';
 import { ensureIndex, getExamples, indexSize, search, type CharSearchHit } from '@/lib/dictionary/dictionary';
-import { extractHanzi, UI_LEXICON_CHARS } from '@/lib/hanzi-chrome/lexicon';
+import {
+  breakdownChipsFor,
+  extractBreakdownChips,
+  resolveBreakdownFocus,
+  uniqueHanzi,
+  type BreakdownChip,
+} from '@/lib/dictionary/breakdown';
+import { UI_LEXICON_CHARS } from '@/lib/hanzi-chrome/lexicon';
 import { pinyinForText } from '@/lib/pinyin/pinyin';
 import { Segmented, SectionLabel } from '@/components/ui/controls';
 import { Button } from '@/components/ui/button';
@@ -28,11 +44,18 @@ import { WordResultsList, type WordHit } from '@/components/dictionary/WordResul
 import { CharResultsGrid } from '@/components/dictionary/CharResultsGrid';
 import { WordDetail } from '@/components/dictionary/WordDetail';
 import { CharDetailCore } from '@/components/dictionary/CharDetailCore';
-import { learnerStateDotColor, useCharStates } from '@/components/dictionary/dictShared';
+import {
+  learnerStateDotColor,
+  useCharStates,
+  useLearnerStates,
+} from '@/components/dictionary/dictShared';
 import { cn } from '@/lib/utils';
 
 type DetailTarget = { kind: 'word' | 'char'; value: string };
 type SearchModeLocal = 'all' | 'words' | 'characters';
+
+/** chip-focus state: the sentence it belongs to + the focused term (null = full sentence) */
+type BreakdownFocus = { for: string; term: string | null };
 
 export function DictionaryWorkspace() {
   const sp = useSearchParams();
@@ -45,9 +68,15 @@ export function DictionaryWorkspace() {
   const [indexCount, setIndexCount] = React.useState<number | null>(null);
   const [indexError, setIndexError] = React.useState<string | null>(null);
   const [indexAttempt, setIndexAttempt] = React.useState(0);
+  // adjust-state-during-render: a new retry attempt clears the error BEFORE the
+  // effect re-runs (no synchronous setState inside the effect body)
+  const [lastAttempt, setLastAttempt] = React.useState(indexAttempt);
+  if (lastAttempt !== indexAttempt) {
+    setLastAttempt(indexAttempt);
+    setIndexError(null);
+  }
   React.useEffect(() => {
     let alive = true;
-    setIndexError(null);
     ensureIndex()
       .then(() => {
         if (alive) setIndexCount(indexSize());
@@ -73,20 +102,30 @@ export function DictionaryWorkspace() {
     setQuery(urlQ ?? '');
   }
 
-  // debounced search (150ms)
+  // debounced search input (150ms)
   React.useEffect(() => {
     const id = window.setTimeout(() => setDebounced(query.trim()), 150);
     return () => window.clearTimeout(id);
   }, [query]);
 
+  // ------------------------------------------------- §5.1 breakdown focus state
+  // `debounced` (the sentenceQuery) is the FULL typed input; a chip focus is
+  // recorded against it, so typing a new sentence resets the focus for free
+  // (a focus for a different sentence can never apply).
+  const [focus, setFocus] = React.useState<BreakdownFocus>({ for: '', term: null });
+  const focusedTerm = focus.for === debounced ? focus.term : null;
+  const { activeSearchTerm, stripVisible, activeChip } = resolveBreakdownFocus(debounced, focusedTerm);
+
+  // results run against activeSearchTerm — a chip click queries the term
+  // through the exact same full search pipeline as typing it manually
   const results = useLiveQuery(
     async (): Promise<{ words: WordHit[]; chars: CharSearchHit[] } | null> => {
-      if (!debounced) return null;
-      const r = await search(debounced, mode, 40);
+      if (!activeSearchTerm) return null;
+      const r = await search(activeSearchTerm, mode, 40);
       const counts = await Promise.all(r.words.map(async (w) => (await getExamples(w.word.s)).length));
       return { words: r.words.map((w, i) => ({ ...w, exampleCount: counts[i] })), chars: r.chars };
     },
-    [debounced, mode],
+    [activeSearchTerm, mode],
   );
 
   // detail navigation stack (in-panel with back)
@@ -111,11 +150,46 @@ export function DictionaryWorkspace() {
   const showChars = mode !== 'words';
   const hasContent = (showWords && words.length > 0) || (showChars && chars.length > 0);
 
-  // v5.5 multi-hanzi breakdown strip — one tile per UNIQUE CJK character of
-  // the query, in first-appearance order (我想学习中文 → 6 tiles). Rendered
-  // whenever 2+ unique characters are typed, even alongside exact word hits.
-  const stripChars = React.useMemo(() => (debounced ? extractHanzi(debounced) : []), [debounced]);
-  const charStates = useCharStates(stripChars);
+  // ------------------------------------------------ §5.1 breakdown strip chips
+  // Per-WORD segmentation (segmentit) with CC-CEDICT verification: word
+  // segments stay whole chips (学习, 中文), everything else falls back to
+  // per-character chips. The per-char fallback is DERIVED (renders instantly,
+  // zero state) while the segmented chips land asynchronously.
+  const [chipsState, setChipsState] = React.useState<{ for: string; chips: BreakdownChip[] }>({ for: '', chips: [] });
+  const fallbackChips = React.useMemo(
+    () => (debounced ? extractBreakdownChips(uniqueHanzi(debounced)) : []),
+    [debounced],
+  );
+  React.useEffect(() => {
+    let alive = true;
+    const q = debounced;
+    if (!q) return; // the derived fallback already renders no chips
+    breakdownChipsFor(q)
+      .then((chips) => {
+        if (alive) setChipsState({ for: q, chips });
+      })
+      .catch(() => {
+        /* fallback chips stay — segmentation is best-effort */
+      });
+    return () => {
+      alive = false;
+    };
+  }, [debounced]);
+  const chips = chipsState.for === debounced ? chipsState.chips : fallbackChips;
+
+  // mastery dots: learner states of the single characters + the word chips
+  const charStates = useCharStates(chips.filter((c) => !c.word).map((c) => c.term));
+  const wordStates = useLearnerStates(chips.filter((c) => c.word).map((c) => c.term));
+
+  /** chip click — PRIMARY: focus the term's full search; SECONDARY (kept from
+   * the old strip): a single-character chip also opens the char detail panel */
+  function focusChip(chip: BreakdownChip) {
+    setFocus({ for: debounced, term: chip.term });
+    if (!chip.word) openChar(chip.term);
+  }
+  function resetFocus() {
+    setFocus({ for: debounced, term: null });
+  }
 
   return (
     <div className="flex h-full flex-col">
@@ -132,26 +206,35 @@ export function DictionaryWorkspace() {
             className="h-10 min-w-0 flex-1 rounded-card border border-strong bg-canvas px-3 text-[15px] text-ink placeholder:text-ink-3 focus:border-strong focus:outline-none"
           />
         </div>
-        {/* 拆字 breakdown strip — one tile per unique CJK character of the query */}
-        {stripChars.length >= 2 && (
+        {/* 拆字 breakdown strip — per-word chips of the typed sentence. Clicking
+         * a chip runs the FULL search for that term (same as typing it); the
+         * strip stays up with the active chip highlighted. */}
+        {stripVisible && (
           <div
             className="mt-2 flex flex-wrap items-center gap-1.5"
-            aria-label="Query breakdown — one tile per character"
+            aria-label="Query breakdown — one chip per word or character"
           >
             <span className="micro-label text-ink-3">拆字 · Breakdown</span>
-            {stripChars.map((c) => {
-              // render-cheap per-char pinyin: curated chrome lexicon first,
-              // pinyin-pro fallback second — no async lookups on this path
-              const py = UI_LEXICON_CHARS[c]?.py ?? pinyinForText(c, 'tone').join(' ');
-              const active = target?.kind === 'char' && target.value === c;
+            {chips.map((chip) => {
+              // render-cheap chip pinyin: curated chrome lexicon first for
+              // chars, pinyin-pro for word chips — no async lookups here
+              const py = chip.word
+                ? pinyinForText(chip.term, 'tone').join(' ')
+                : (UI_LEXICON_CHARS[chip.term]?.py ?? pinyinForText(chip.term, 'tone').join(' '));
+              const active = activeChip === chip.term;
+              const state = chip.word ? wordStates.get(chip.term)?.state : charStates.get(chip.term);
               return (
                 <button
-                  key={c}
+                  key={chip.term}
                   type="button"
-                  onClick={() => openChar(c)}
+                  onClick={() => focusChip(chip)}
                   aria-pressed={active}
-                  aria-label={`Inspect character ${c}${py ? ` (${py})` : ''}`}
-                  title={`Inspect ${c} in the character detail panel — same as clicking it in the grid`}
+                  aria-label={`Search ${chip.term}${py ? ` (${py})` : ''}`}
+                  title={
+                    chip.word
+                      ? `Search everything for the word ${chip.term} — the full entry list plus compounds`
+                      : `Search everything for ${chip.term} and open its character detail`
+                  }
                   className={cn(
                     'state-change inline-flex cursor-pointer items-center gap-[5px] rounded-[3px] border bg-subtle px-2 py-1',
                     active ? 'border-cinnabar' : 'border-hairline hover:border-cinnabar',
@@ -160,14 +243,31 @@ export function DictionaryWorkspace() {
                   <span
                     aria-hidden="true"
                     className="h-1.5 w-1.5 shrink-0 rounded-full"
-                    style={{ background: learnerStateDotColor(charStates.get(c)) }}
-                    title={`learner state: ${charStates.get(c) ?? 'unseen'}`}
+                    style={{ background: learnerStateDotColor(state) }}
+                    title={`learner state: ${state ?? 'unseen'}`}
                   />
-                  <span className="font-hanzi text-[16px] font-semibold leading-none text-ink">{c}</span>
+                  <span className="font-hanzi text-[16px] font-semibold leading-none text-ink">{chip.term}</span>
                   <span className="font-mono text-[9.5px] text-ink-3">{py || '·'}</span>
                 </button>
               );
             })}
+            {/* reset chip — restore the full-sentence results (only when a chip
+             * is focused; subtle, same rhythm as the chips) */}
+            {activeChip !== null && debounced ? (
+              <button
+                type="button"
+                onClick={resetFocus}
+                aria-label={`Show all results for the full sentence “${debounced}”`}
+                title={`Restore the full-sentence results for “${debounced}”`}
+                className={cn(
+                  'state-change inline-flex cursor-pointer items-center gap-1 rounded-[3px] border border-hairline/70 bg-transparent px-2 py-1 text-[11px] text-ink-3 hover:border-cinnabar hover:text-ink',
+                )}
+              >
+                <Undo2 size={11} aria-hidden />
+                <span className="max-w-[16ch] truncate">Show all for “{debounced}”</span>
+                <span className="font-hanzi text-[11px]">显示全部</span>
+              </button>
+            ) : null}
           </div>
         )}
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -227,7 +327,8 @@ export function DictionaryWorkspace() {
             </EmptyStateCard>
           ) : !hasContent ? (
             <EmptyStateCard title="No CC-CEDICT match">
-              No match for “{debounced}” — try fewer syllables, drop tone marks, or search the English keyword instead.
+              No match for “{activeSearchTerm}” — try fewer syllables, drop tone marks, or search the English keyword
+              instead.
             </EmptyStateCard>
           ) : (
             <div className="space-y-5">

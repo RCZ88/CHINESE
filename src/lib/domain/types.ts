@@ -651,15 +651,28 @@ export type AppSettings = {
    */
   theme: 'day' | 'night' | 'system' | 'light' | 'dark';
   /**
-   * v5.5 design-system switch: 'sanctuary' = Pan-Chinese Sanctuary chrome
-   * (default), 'classic' = the traditional Stone-Paper studio UI. The user
-   * can flip between both at any time from 工坊 Settings or the top bar.
+   * V5 live design variant: 'v1' Classic Scholar (clean sidebar, crisp
+   * hairlines, zero ambient overhead) | 'v2' Courtyard Atlas (2×2
+   * architectural wings + subtle static ink-wash backdrop) | 'v3' Living
+   * Sanctuary (default — living handscroll wings + full 60fps living world).
+   * Legacy values 'sanctuary' (→ v3) and 'classic' (→ v1) migrate on read.
    */
-  uiSkin?: 'sanctuary' | 'classic';
+  uiSkin?: 'v1' | 'v2' | 'v3' | 'sanctuary' | 'classic';
   /** Architectural Atlas (行图) vs Classic Neo-Chinese Sidebar (侧栏). */
   navMode?: 'atlas' | 'sidebar';
   /** Micro-pinyin above every <HanziChrome />: always visible, or hover only. */
   chromePinyinMode?: 'micro' | 'hover';
+  /**
+   * Global Reduced Motion: true pauses every requestAnimationFrame loop
+   * (Living World canvas, ceremony) and CSS/SVG animations without breaking
+   * layout. Also honors prefers-reduced-motion automatically.
+   */
+  reducedMotion?: boolean;
+  /**
+   * Default global in-lesson difficulty. 'auto' lets the AI Copilot decide
+   * per lesson; the explicit tiers mirror the in-lesson segmented control.
+   */
+  difficultyDefault?: 'auto' | 'foundational' | 'standard' | 'challenging' | 'stretch';
   sessionLength: number;
   aiSpendCapUsd: number;
   aiProviderBaseUrl?: string;

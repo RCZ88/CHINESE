@@ -44,11 +44,14 @@ export const viewport: Viewport = {
 };
 
 /**
- * No-flash bootstrap — paints the v5.5 chrome attributes onto <html> BEFORE
+ * No-flash bootstrap — paints the V5 chrome attributes onto <html> BEFORE
  * first paint from localStorage. Mirrors ThemeProvider/ChromeProvider logic:
- *   data-theme (day|night) + .dark mirror, data-ui, data-pinyin.
- * Legacy stored values (light/dark) migrate to day/night. Runs once inline;
- * React hydration keeps <html> attrs stable via suppressHydrationWarning.
+ *   data-theme (day|night) + .dark mirror, data-variant (v1|v2|v3, legacy
+ *   classic→v1 / sanctuary→v3) + data-ui compatibility mirror, data-pinyin,
+ *   and data-motion="reduced" when the global reduced-motion toggle is on
+ *   (prefers-reduced-motion honored automatically when no explicit choice).
+ * Runs once inline; React hydration keeps <html> attrs stable via
+ * suppressHydrationWarning.
  */
 const BOOTSTRAP = `(function(){try{
 var d=document.documentElement;
@@ -57,10 +60,15 @@ t=(t==='night'||t==='dark')?'night':(t==='system')?'system':'day';
 if(t==='system'){t=window.matchMedia('(prefers-color-scheme: dark)').matches?'night':'day';}
 d.setAttribute('data-theme',t);
 if(t==='night'){d.classList.add('dark');}
-var u=localStorage.getItem('hanzi-lab-ui-skin');
-d.setAttribute('data-ui',(u==='classic')?'classic':'sanctuary');
+var raw=localStorage.getItem('hanzi-lab-ui-skin');
+var v=(raw==='v1'||raw==='classic')?'v1':(raw==='v2')?'v2':'v3';
+d.setAttribute('data-variant',v);
+d.setAttribute('data-ui',(v==='v1')?'classic':'sanctuary');
 var p=localStorage.getItem('hanzi-lab-pinyin-mode');
 d.setAttribute('data-pinyin',(p==='hover')?'hover':'micro');
+var m=localStorage.getItem('hanzi-lab-reduced-motion');
+var rm=(m==='1'||m==='0')?m==='1':window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+if(rm){d.setAttribute('data-motion','reduced');}
 }catch(e){}})();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

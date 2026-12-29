@@ -14,9 +14,12 @@ import type { NoteRow } from '../domain/types';
  *  passage-analysis / word-enrichment / hsk-assignment / notes-organize /
  *  note-lesson added in the structure-formula pass; autonomous-bundle added
  *  in the v5 autonomy pass — ONE AI response selecting MULTIPLE tasks and
- *  MULTIPLE lessons at once). */
+ *  MULTIPLE lessons at once; 'lesson-v2' added in the v5 relay pass as an
+ *  explicit alias for version-2 lesson payloads so legacy staged changesets
+ *  can never fall through applyChangeset as a silent no-op). */
 export type AiTaskType =
   | 'lesson'
+  | 'lesson-v2'
   | 'dynamic-exam'
   | 'curriculum-grouping'
   | 'exercise-feedback'

@@ -272,6 +272,9 @@ export const noteLessonSchema = lessonSchema;
 
 export const TASK_SCHEMAS: Record<AiTaskType, z.ZodTypeAny> = {
   lesson: lessonSchema,
+  // 'lesson-v2' shares the ONE unified lesson contract: the optional `version`
+  // field accepts version-2 payloads, so both aliases validate identically.
+  'lesson-v2': lessonSchema,
   'dynamic-exam': dynamicExamSchema,
   'curriculum-grouping': curriculumGroupingSchema,
   'exercise-feedback': exerciseFeedbackSchema,
@@ -301,6 +304,7 @@ export function parseTaskArtifact(task: AiTaskType, input: unknown): { ok: boole
 export function jsonContractFor(task: AiTaskType): string {
   switch (task) {
     case 'lesson':
+    case 'lesson-v2':
       // THE single versioned generation contract (lib/lessons/genspec.ts) —
       // shared with /api/ai/generate and the session handoff. Never a second copy.
       return buildGenerationSpec();
@@ -486,7 +490,8 @@ export async function fingerprintArtifact(artifact: unknown): Promise<string> {
 
 export function diffForTask(task: AiTaskType, artifact: unknown): { summary: string; additions: string[]; changes: string[]; deletions: string[] } {
   switch (task) {
-    case 'lesson': {
+    case 'lesson':
+    case 'lesson-v2': {
       const a = artifact as { title: string; blocks: unknown[]; targetVocab?: unknown[] };
       return {
         summary: `Draft lesson "${a.title}" — ${a.blocks?.length ?? 0} blocks`,

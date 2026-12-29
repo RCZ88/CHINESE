@@ -184,6 +184,20 @@ export function normalizeDifficultyPreference(input: unknown): DifficultyPrefere
   return 'auto';
 }
 
+/**
+ * The tier a lesson RUNNER opens at: the AppSettings default preference
+ * (`difficultyDefault`, set in Settings → Study) resolved onto a concrete
+ * tier — 'auto' (or absent) keeps whatever the AI designed for the lesson.
+ * A per-lesson USER choice still wins over the global default (callers check
+ * difficultySource before applying this).
+ */
+export function defaultTierFromPreference(
+  pref: 'auto' | LessonDifficulty | undefined,
+  aiTier: LessonDifficulty,
+): LessonDifficulty {
+  return pref && pref !== 'auto' ? normalizeDifficulty(pref) : normalizeDifficulty(aiTier);
+}
+
 /** The stored new-lesson difficulty preference ('auto' when never set). */
 export async function getPreferredDifficultyDefault(): Promise<DifficultyPreference> {
   const row = await db.meta.get(DIFFICULTY_PREF_META_KEY);

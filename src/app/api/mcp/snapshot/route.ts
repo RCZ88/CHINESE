@@ -11,9 +11,30 @@ import { join, dirname } from 'node:path';
  */
 const SNAPSHOT_FILE = join(process.cwd(), '.mcp-store', 'snapshot.json');
 
+/**
+ * Same-host origin guard: the app may run on ANY port (dev 3000/3001,
+ * `next start -p …`, container ports), so a hardcoded port allowlist would
+ * 403 the client's own snapshot pump. Accept an Origin when its host matches
+ * the request's own Host (any port), plus non-browser clients (no Origin).
+ * Cross-site origins are still rejected.
+ */
+function sameHostOrigin(origin: string | null, host: string | null): boolean {
+  if (!origin || origin === 'null') return true; // non-browser / file:// clients
+  if (!host) return false;
+  try {
+    const originHost = new URL(origin).host; // host includes the port
+    const originHostname = originHost.split(':')[0];
+    const hostHostname = host.split(':')[0];
+    return originHostname === hostHostname || originHost === host;
+  } catch {
+    return false;
+  }
+}
+
 export async function POST(req: Request) {
   const origin = req.headers.get('origin');
-  if (origin && origin !== 'http://localhost:3000' && origin !== 'http://127.0.0.1:3000' && origin !== 'null') {
+  const host = req.headers.get('host');
+  if (!sameHostOrigin(origin, host)) {
     return NextResponse.json({ error: 'forbidden' }, { status: 403 });
   }
   let body: Record<string, unknown>;

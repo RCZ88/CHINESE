@@ -1,17 +1,28 @@
 'use client';
 
 /**
- * NetworkGraph — the HERO view of the Lesson Explorer (WS-1 · S2).
+ * NetworkGraph — the HERO view of the Lesson Explorer (v5.6 Meridian).
  *
- * A hand-rolled, deterministic SVG lesson network: topological columns
- * left→right (prerequisite/continuation chains), zone lanes by Track/Chapter,
- * every relation type color/dash coded, honest progress arcs, recommended-next
- * pulse rings. Pan (pointer drag + two-finger pinch), zoom (wheel, clamped
- * 0.4–2.5), fit-to-view, hover-chain highlighting, filters, and an always-full
- * canvas — never blank. No external graph library, no Math.random.
+ * The categorized neuron network (spec §3): every lesson renders as a rich
+ * archetype medallion (grammar double-ring · vocab square · reading scroll ·
+ * speaking circle · tutor diamond · checkpoint imperial octagon) with focal
+ * glyph, semantic micro-icon, radial mastery arc, cinnabar seal tick,
+ * bilingual micro-label and 1–4 difficulty dots. Nodes live inside five
+ * painted category territories (aspect/frames/connectors/applied/checkpoints)
+ * with three smoothly-animated deterministic layouts (category islands · HSK
+ * bands · mastery rings), five typed synaptic edges, hover synapse-firing
+ * over the whole upstream/downstream chain (.synapse-fire golden pulses),
+ * recommended halo-pulse rings and staged-changeset march-ants rings.
+ *
+ * Pan (pointer drag + two-finger pinch), zoom (wheel, clamped 0.4–2.5),
+ * fit-to-view, category filter pills with live counts, title/glyph search,
+ * legend, focus requests — all deterministic, no Math.random, no external
+ * graph library. Clicking a medallion docks the LessonInspector (page-level).
  */
 import * as React from 'react';
-import { Maximize2, Plus, X } from 'lucide-react';
+import { Maximize2, Minus, Plus, Search, X } from 'lucide-react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db } from '@/lib/db/db';
 import type {
   CurriculumChapterRow,
   CurriculumNodeRow,
@@ -19,31 +30,36 @@ import type {
   LessonRelationRow,
   LessonRow,
 } from '@/lib/domain/types';
-import { LESSON_RELATION_LABELS, LESSON_RELATION_TYPES } from '@/lib/domain/types';
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/controls';
 import { EmptyStateCard } from '@/components/ui/StateCards';
 import { SealBadge } from '@/components/ui/SealBadge';
 import {
+  ARCHETYPE_LABELS,
+  MERIDIAN_CATEGORIES,
+  SYNAPSE_EDGE_CODES,
+  archetypeForLesson,
+  categoryColorVars,
+  classifyLessonCategory,
   computeNodeStatuses,
   connectionDegrees,
-  connectedLessonIds,
-  DEFAULT_GRAPH_FILTERS,
-  difficultyPill,
-  edgeStyleFor,
-  EDGE_STYLES,
+  difficultyDots,
+  focalGlyphFor,
+  isStagedForLesson,
+  layoutMeridianNetwork,
   lessonNodeStatus,
   lessonSourceBadge,
-  lessonZoneOf,
-  layoutNetworkGraph,
-  layoutNodeMap,
-  matchesGraphFilters,
-  nodeRadius,
+  meridianCategoryOf,
+  meridianNodeMap,
+  nodeMicroLabels,
+  neuronOverlay,
+  synapseChain,
+  synapseEdgeCodeFor,
   truncateLabel,
-  type GraphFilters,
+  type CategoryId,
+  type LessonArchetype,
   type LessonNodeInfo,
-  type LayoutNode,
-  type LessonZone,
+  type MeridianLayoutMode,
 } from './graphModel';
 
 export type NetworkGraphFocusRequest = { lessonId: string; nonce: number };
@@ -51,6 +67,7 @@ export type NetworkGraphFocusRequest = { lessonId: string; nonce: number };
 export type NetworkGraphProps = {
   lessons: LessonRow[];
   relations: LessonRelationRow[];
+  /** kept for the page contract — the meridian view classifies by content, not zones */
   curriculumNodes: CurriculumNodeRow[];
   chapters: CurriculumChapterRow[];
   progressRows: LessonProgressRow[];
@@ -65,19 +82,16 @@ const K_MIN = 0.4;
 const K_MAX = 2.5;
 const clampK = (k: number) => Math.min(K_MAX, Math.max(K_MIN, k));
 
-const STATUS_OPTIONS: { value: GraphFilters['status']; label: string }[] = [
-  { value: 'all', label: 'All' },
-  { value: 'not-started', label: 'Not started' },
-  { value: 'in-progress', label: 'In progress' },
-  { value: 'completed', label: 'Done' },
-];
+/** medallion radius — every archetype medallion + the mastery ring share it */
+const NEURON_R = 30;
 
-const SOURCE_OPTIONS: { value: GraphFilters['source']; label: string }[] = [
-  { value: 'all', label: 'All' },
-  { value: 'ai', label: 'AI' },
-  { value: 'ai-batch', label: 'Batch' },
-  { value: 'catalogue', label: 'Catalogue' },
-  { value: 'manual', label: 'Manual' },
+/** stable empty default so the stagedIds memo deps stay referentially equal */
+const NO_STAGED: string[] = [];
+
+const LAYOUT_OPTIONS: { value: MeridianLayoutMode; label: string; title: string }[] = [
+  { value: 'category', label: '经域 Islands', title: 'Five category territories (动相 · 句式 · 连词 · 演练 · 考级)' },
+  { value: 'hsk', label: '考级 HSK', title: 'HSK band columns' },
+  { value: 'mastery', label: '修为 Rings', title: 'Mastery ring — concentric arcs by completion' },
 ];
 
 /** Deterministic quadratic bezier between two node rims. */
@@ -85,9 +99,8 @@ function edgePath(x1: number, y1: number, x2: number, y2: number): string {
   const dx = x2 - x1;
   const dy = y2 - y1;
   const dist = Math.hypot(dx, dy) || 1;
-  const bow = Math.min(70, 24 + dist * 0.12);
+  const bow = Math.min(64, 18 + dist * 0.1);
   if (Math.abs(dx) >= Math.abs(dy)) {
-    // horizontal travel → bow vertically (back-edges bow the other way)
     const sign = dx >= 0 ? -1 : 1;
     return `M ${x1} ${y1} Q ${(x1 + x2) / 2} ${(y1 + y2) / 2 + sign * bow} ${x2} ${y2}`;
   }
@@ -98,8 +111,6 @@ function edgePath(x1: number, y1: number, x2: number, y2: number): string {
 export function NetworkGraph({
   lessons,
   relations,
-  curriculumNodes,
-  chapters,
   progressRows,
   recommended,
   archivedIds,
@@ -108,7 +119,9 @@ export function NetworkGraph({
   onOpenCopilot,
 }: NetworkGraphProps) {
   const containerRef = React.useRef<HTMLDivElement | null>(null);
-  const [filters, setFilters] = React.useState<GraphFilters>(DEFAULT_GRAPH_FILTERS);
+  const [mode, setMode] = React.useState<MeridianLayoutMode>('category');
+  const [categoryFilter, setCategoryFilter] = React.useState<CategoryId | 'all'>('all');
+  const [search, setSearch] = React.useState('');
   const [view, setView] = React.useState({ k: 1, x: 0, y: 0 });
   const [hoveredId, setHoveredId] = React.useState<string | null>(null);
   const [pulseId, setPulseId] = React.useState<string | null>(null);
@@ -121,6 +134,10 @@ export function NetworkGraph({
   const pinchRef = React.useRef<{ dist: number; k: number; cx: number; cy: number } | null>(null);
   const pointersRef = React.useRef(new Map<number, { x: number; y: number }>());
   const movedRef = React.useRef(false);
+  const userAdjustedRef = React.useRef(false);
+  /** the medallion a pointerdown landed on — pointer capture retargets
+   * pointerup/click to the SVG, so activation is detected here, not on the g */
+  const downNodeRef = React.useRef<string | null>(null);
 
   // ----- data model (all deterministic memos) -----
   const progressById = React.useMemo(() => {
@@ -129,75 +146,93 @@ export function NetworkGraph({
     return m;
   }, [progressRows]);
 
-  const zoneByLesson = React.useMemo(() => {
-    const chaptersById = new Map(chapters.map((c) => [c.id, c]));
-    const lessonsById = new Map(lessons.map((l) => [l.id, l]));
-    const m = new Map<string, ReturnType<typeof lessonZoneOf>>();
-    for (const l of lessons) m.set(l.id, lessonZoneOf(l, { chapters: chaptersById, nodes: curriculumNodes, lessonsById }));
-    return m;
-  }, [lessons, chapters, curriculumNodes]);
-
   const archivedSet = React.useMemo(() => new Set(archivedIds), [archivedIds]);
-
-  const visibleLessons = React.useMemo(
-    () =>
-      lessons.filter(
-        (l) =>
-          !archivedSet.has(l.id) &&
-          matchesGraphFilters(l, progressById.get(l.id), zoneByLesson.get(l.id)?.track ?? 'standalone', filters),
-      ),
-    [lessons, archivedSet, progressById, zoneByLesson, filters],
+  const activeLessons = React.useMemo(
+    () => lessons.filter((l) => !archivedSet.has(l.id)),
+    [lessons, archivedSet],
   );
 
-  const visibleZones = React.useMemo(() => {
-    const m = new Map<string, LessonZone>();
-    for (const l of visibleLessons) {
-      const z = zoneByLesson.get(l.id);
-      if (z) m.set(l.id, z);
-    }
-    return m;
-  }, [visibleLessons, zoneByLesson]);
-
-  const layout = React.useMemo(
-    () => layoutNetworkGraph(visibleLessons, relations, visibleZones),
-    [visibleLessons, relations, visibleZones],
-  );
-  const nodeMap = React.useMemo(() => layoutNodeMap(layout), [layout]);
   const statuses = React.useMemo(
-    () => computeNodeStatuses(visibleLessons, progressById, recommended),
-    [visibleLessons, progressById, recommended],
+    () => computeNodeStatuses(activeLessons, progressById, recommended),
+    [activeLessons, progressById, recommended],
   );
+
+  const stagedTexts = useLiveQuery(async () => {
+    const rows = await db.stagedChangesets.where('status').equals('pending').toArray();
+    const texts: string[] = [];
+    for (const cs of rows) {
+      if (cs.diff?.summary) texts.push(cs.diff.summary);
+      for (const a of cs.diff?.additions ?? []) texts.push(a);
+    }
+    return texts.filter(Boolean);
+  }, [], NO_STAGED) ?? NO_STAGED;
+
+  const stagedIds = React.useMemo(() => {
+    const out = new Set<string>();
+    if (!stagedTexts.length) return out;
+    for (const l of activeLessons) {
+      if (isStagedForLesson(l, stagedTexts)) out.add(l.id);
+    }
+    return out;
+  }, [activeLessons, stagedTexts]);
+
   const lessonsById = React.useMemo(() => new Map(lessons.map((l) => [l.id, l])), [lessons]);
   const degrees = React.useMemo(() => connectionDegrees(relations), [relations]);
+
+  const visibleLessons = React.useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return activeLessons.filter((l) => {
+      if (categoryFilter !== 'all' && classifyLessonCategory(l) !== categoryFilter) return false;
+      if (!q) return true;
+      const glyph = focalGlyphFor(l);
+      return (
+        l.title.toLowerCase().includes(q) ||
+        (l.level ?? '').toLowerCase().includes(q) ||
+        (glyph && q.includes(glyph.toLowerCase())) ||
+        (glyph ? glyph.toLowerCase() === q : false)
+      );
+    });
+  }, [activeLessons, categoryFilter, search]);
+
+  const categoryCounts = React.useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const counts = new Map<CategoryId, number>();
+    for (const c of MERIDIAN_CATEGORIES) counts.set(c.id, 0);
+    for (const l of activeLessons) {
+      if (q) {
+        const glyph = focalGlyphFor(l);
+        const hit =
+          l.title.toLowerCase().includes(q) ||
+          (l.level ?? '').toLowerCase().includes(q) ||
+          (glyph ? glyph.toLowerCase() === q : false);
+        if (!hit) continue;
+      }
+      const cat = classifyLessonCategory(l);
+      counts.set(cat, (counts.get(cat) ?? 0) + 1);
+    }
+    return counts;
+  }, [activeLessons, search]);
+
+  const layout = React.useMemo(
+    () => layoutMeridianNetwork(mode, visibleLessons, statuses),
+    [mode, visibleLessons, statuses],
+  );
+  const nodeMap = React.useMemo(() => meridianNodeMap(layout), [layout]);
 
   const visibleEdges = React.useMemo(
     () =>
       relations
         .filter((r) => nodeMap.has(r.fromLessonId) && nodeMap.has(r.toLessonId))
-        .sort(
-          (a, b) =>
-            a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
-        ),
+        .sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
     [relations, nodeMap],
   );
 
-  const trackOptions = React.useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const l of lessons) {
-      if (archivedSet.has(l.id)) continue;
-      const t = zoneByLesson.get(l.id)?.track ?? 'standalone';
-      counts.set(t, (counts.get(t) ?? 0) + 1);
-    }
-    return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-  }, [lessons, archivedSet, zoneByLesson]);
-
-  const highlightSet = React.useMemo(
-    () => (hoveredId ? connectedLessonIds(hoveredId, relations) : null),
+  const chainSet = React.useMemo(
+    () => (hoveredId ? synapseChain(hoveredId, relations) : null),
     [hoveredId, relations],
   );
 
   // ----- zoom (wheel, non-passive) -----
-  const userAdjustedRef = React.useRef(false); // true once the learner pans/zooms manually
   React.useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -221,9 +256,10 @@ export function NetworkGraph({
   const fitToView = React.useCallback(() => {
     const el = containerRef.current;
     if (!el || !layout.nodes.length) return;
-    userAdjustedRef.current = false; // the explicit Fit button resets auto-fit
+    userAdjustedRef.current = false;
     const rect = el.getBoundingClientRect();
-    const k = clampK(Math.min(rect.width / layout.width, rect.height / layout.height));
+    // 32px breathing margin so territory hulls never kiss the canvas edge
+    const k = clampK(Math.min((rect.width - 32) / layout.width, (rect.height - 32) / layout.height));
     setView({
       k,
       x: (rect.width - layout.width * k) / 2,
@@ -231,19 +267,15 @@ export function NetworkGraph({
     });
   }, [layout]);
 
-  // fit on first data + whenever the filter scope changes (content changed shape)
   React.useEffect(() => {
-    const key = `${visibleLessons.length}:${filters.track}:${filters.status}:${filters.source}`;
+    const key = `${mode}:${categoryFilter}:${search}:${visibleLessons.length}`;
     if (!layout.nodes.length) return;
     if (fittedForRef.current === key) return;
     fittedForRef.current = key;
-    // defer so the container has laid out at least once
     const raf = requestAnimationFrame(fitToView);
     return () => cancelAnimationFrame(raf);
-  }, [layout, visibleLessons.length, filters, fitToView]);
+  }, [layout, mode, categoryFilter, search, visibleLessons.length, fitToView]);
 
-  // re-fit on canvas resize (inspector dock/undock, window resize) — only
-  // until the learner takes manual control with pan/zoom
   React.useEffect(() => {
     const el = containerRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
@@ -278,12 +310,14 @@ export function NetworkGraph({
 
   // ----- pointer pan / pinch -----
   function svgPointerDown(e: React.PointerEvent<SVGSVGElement>) {
-    setHoveredId(null); // stale tooltip positions during a pan look broken
+    setHoveredId(null);
     setTip(null);
     pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     e.currentTarget.setPointerCapture(e.pointerId);
     if (pointersRef.current.size === 1) {
       movedRef.current = false;
+      downNodeRef.current =
+        (e.target as Element).closest?.('.neuron-node')?.getAttribute('data-lesson-id') ?? null;
       panRef.current = { px: e.clientX, py: e.clientY, x: view.x, y: view.y };
     } else if (pointersRef.current.size === 2) {
       const [a, b] = [...pointersRef.current.values()];
@@ -327,23 +361,32 @@ export function NetworkGraph({
   function svgPointerUp(e: React.PointerEvent<SVGSVGElement>) {
     pointersRef.current.delete(e.pointerId);
     if (pointersRef.current.size < 2) pinchRef.current = null;
-    if (pointersRef.current.size === 0) panRef.current = null;
-  }
-
-  function openLesson(node: LayoutNode, clientX?: number, clientY?: number) {
-    if (movedRef.current) return;
-    if (typeof clientX === 'number' && typeof clientY === 'number') {
-      onOpenLesson(node.lessonId, { x: clientX, y: clientY });
-    } else {
-      // keyboard activation — anchor at the node's screen position
-      const rect = containerRef.current?.getBoundingClientRect();
-      const sx = rect ? rect.left + node.x * view.k + view.x : 0;
-      const sy = rect ? rect.top + node.y * view.k + view.y : 0;
-      onOpenLesson(node.lessonId, { x: sx, y: sy });
+    if (pointersRef.current.size === 0) {
+      panRef.current = null;
+      // medallion activation: pointer capture retargets pointerup/click to
+      // the SVG itself, so open via the pointerdown target remembered above
+      const hit = downNodeRef.current;
+      downNodeRef.current = null;
+      if (hit && !movedRef.current) {
+        const n = nodeMap.get(hit);
+        if (n) openLesson(hit, n, e.clientX, e.clientY);
+      }
     }
   }
 
-  function nodeScreenPos(node: LayoutNode): { sx: number; sy: number } {
+  function openLesson(lessonId: string, node: { x: number; y: number }, clientX?: number, clientY?: number) {
+    if (movedRef.current) return;
+    if (typeof clientX === 'number' && typeof clientY === 'number') {
+      onOpenLesson(lessonId, { x: clientX, y: clientY });
+    } else {
+      const rect = containerRef.current?.getBoundingClientRect();
+      const sx = rect ? rect.left + node.x * view.k + view.x : 0;
+      const sy = rect ? rect.top + node.y * view.k + view.y : 0;
+      onOpenLesson(lessonId, { x: sx, y: sy });
+    }
+  }
+
+  function nodeScreenPos(node: { x: number; y: number }): { sx: number; sy: number } {
     return { sx: node.x * view.k + view.x, sy: node.y * view.k + view.y };
   }
 
@@ -356,9 +399,9 @@ export function NetworkGraph({
           className="max-w-xl"
         >
           <p>
-            The Lesson Explorer visualizes every lesson you make and how they connect. Open the AI Copilot,
-            paste a topic, and the generated lessons land here as an interactive network you can replay,
-            resume and reset.
+            The meridian network visualizes every lesson you make and how they connect. Open the AI
+            Copilot, paste a topic, and the generated lessons land here as an interactive network you
+            can replay, resume and reset.
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
             <Button variant="primary" size="sm" onClick={onOpenCopilot}>
@@ -374,46 +417,49 @@ export function NetworkGraph({
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-card border border-hairline bg-canvas">
-      {/* toolbar — compact filter chips + view controls */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-hairline bg-surface px-2.5 py-2">
-        <label className="flex items-center gap-1.5">
-          <span className="seal-label text-ink-3">Track</span>
-          <select
-            aria-label="Filter by track"
-            value={filters.track}
-            onChange={(e) => setFilters((f) => ({ ...f, track: e.target.value }))}
-            className="h-7 rounded-card border border-hairline bg-surface px-1.5 text-[11px] text-ink-2 focus:border-strong"
-          >
-            <option value="all">All tracks</option>
-            {trackOptions.map(([t, n]) => (
-              <option key={t} value={t}>
-                {t} ({n})
-              </option>
-            ))}
-          </select>
+      {/* toolbar — layout modes + search + zoom + legend */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-hairline bg-surface px-2.5 py-2">
+        <Segmented
+          size="sm"
+          value={mode}
+          options={LAYOUT_OPTIONS}
+          onChange={(v) => setMode(v)}
+          aria-label="Network layout mode"
+        />
+        <label className="relative flex items-center">
+          <Search size={12} className="pointer-events-none absolute left-2 text-ink-3" aria-hidden />
+          <span className="sr-only">Search lessons by title or glyph</span>
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search title / glyph 检索…"
+            className="h-7 w-40 rounded-card border border-hairline bg-surface pl-7 pr-2 text-[11px] text-ink placeholder:text-ink-3 focus:border-strong sm:w-52"
+          />
         </label>
-        <div className="flex items-center gap-1.5">
-          <span className="seal-label text-ink-3">Status</span>
-          <Segmented
-            size="sm"
-            value={filters.status}
-            options={STATUS_OPTIONS}
-            onChange={(v) => setFilters((f) => ({ ...f, status: v }))}
-          />
-        </div>
-        <div className="flex items-center gap-1.5">
-          <span className="seal-label text-ink-3">Source</span>
-          <Segmented
-            size="sm"
-            value={filters.source}
-            options={SOURCE_OPTIONS}
-            onChange={(v) => setFilters((f) => ({ ...f, source: v }))}
-          />
-        </div>
-        <div className="ml-auto flex items-center gap-1.5">
-          <span className="font-mono text-[10px] text-ink-3" aria-label={`zoom ${Math.round(view.k * 100)}%`}>
+        <div className="ml-auto flex items-center gap-1">
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={() => setView((v) => ({ ...v, k: clampK(v.k - 0.15) }))}
+            aria-label="Zoom out"
+          >
+            <Minus size={13} />
+          </Button>
+          <span
+            className="min-w-[34px] text-center font-mono text-[10px] text-ink-3"
+            aria-label={`zoom ${Math.round(view.k * 100)}%`}
+          >
             {Math.round(view.k * 100)}%
           </span>
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={() => setView((v) => ({ ...v, k: clampK(v.k + 0.15) }))}
+            aria-label="Zoom in"
+          >
+            <Plus size={13} />
+          </Button>
           <Button size="xs" variant="ghost" onClick={fitToView} aria-label="Fit graph to view" title="Fit to view">
             <Maximize2 size={13} /> Fit
           </Button>
@@ -422,16 +468,69 @@ export function NetworkGraph({
             variant={legendOpen ? 'subtle' : 'ghost'}
             onClick={() => setLegendOpen((v) => !v)}
             aria-expanded={legendOpen}
-            aria-label="Toggle edge legend"
+            aria-label="Toggle network legend"
           >
             Legend
           </Button>
-          {filters.track !== 'all' || filters.status !== 'all' || filters.source !== 'all' ? (
-            <Button size="xs" variant="ghost" onClick={() => setFilters(DEFAULT_GRAPH_FILTERS)} aria-label="Clear filters">
+          {categoryFilter !== 'all' || search ? (
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() => {
+                setCategoryFilter('all');
+                setSearch('');
+              }}
+              aria-label="Clear filters"
+            >
               <X size={12} /> Clear
             </Button>
           ) : null}
         </div>
+      </div>
+
+      {/* category filter pills — all + five territories with live counts */}
+      <div
+        className="flex flex-wrap items-center gap-1.5 border-b border-hairline bg-surface px-2.5 py-1.5"
+        role="group"
+        aria-label="Filter by category territory"
+      >
+        <button
+          type="button"
+          onClick={() => setCategoryFilter('all')}
+          aria-pressed={categoryFilter === 'all'}
+          className={`h-6 rounded-chip border px-2 text-[11px] font-medium transition-colors ${
+            categoryFilter === 'all'
+              ? 'border-strong bg-subtle text-ink'
+              : 'border-hairline bg-surface text-ink-3 hover:text-ink-2'
+          }`}
+        >
+          All 全图 ({activeLessons.length})
+        </button>
+        {MERIDIAN_CATEGORIES.map((c) => {
+          const count = categoryCounts.get(c.id) ?? 0;
+          const active = categoryFilter === c.id;
+          const colors = categoryColorVars(c.colorVar);
+          return (
+            <button
+              key={c.id}
+              type="button"
+              onClick={() => setCategoryFilter(active ? 'all' : c.id)}
+              aria-pressed={active}
+              className="h-6 rounded-chip border px-2 text-[11px] font-medium transition-colors"
+              style={
+                active
+                  ? {
+                      borderColor: colors.stroke,
+                      color: colors.stroke,
+                      background: colors.soft,
+                    }
+                  : { borderColor: 'var(--hairline)', color: 'var(--ink-3)' }
+              }
+            >
+              {c.zh} · {c.en} ({count})
+            </button>
+          );
+        })}
       </div>
 
       {/* the canvas — dotted-grid paper, pan/zoom inside */}
@@ -445,10 +544,19 @@ export function NetworkGraph({
       >
         {visibleLessons.length === 0 ? (
           <div className="flex h-full items-center justify-center p-6">
-            <EmptyStateCard title="Every lesson is filtered out">
-              <p>No lesson matches the current track / status / source filters. Clear them to see the whole network.</p>
+            <EmptyStateCard title="No lesson matches this filter">
+              <p>
+                Nothing lands in this territory with the current search and filter. Clear them to
+                see the whole meridian network.
+              </p>
               <div className="mt-3">
-                <Button size="sm" onClick={() => setFilters(DEFAULT_GRAPH_FILTERS)}>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setCategoryFilter('all');
+                    setSearch('');
+                  }}
+                >
                   Clear filters
                 </Button>
               </div>
@@ -458,7 +566,7 @@ export function NetworkGraph({
           <>
             <svg
               role="application"
-              aria-label={`Lesson network — ${visibleLessons.length} lessons, ${visibleEdges.length} connections`}
+              aria-label={`Meridian lesson network — ${visibleLessons.length} lessons, ${visibleEdges.length} connections`}
               className="h-full w-full cursor-grab touch-none select-none active:cursor-grabbing"
               onPointerDown={svgPointerDown}
               onPointerMove={svgPointerMove}
@@ -466,92 +574,196 @@ export function NetworkGraph({
               onPointerCancel={svgPointerUp}
             >
               <defs>
-                {LESSON_RELATION_TYPES.map((t) => (
+                {Object.entries(SYNAPSE_EDGE_CODES).map(([type, code]) => (
                   <marker
-                    key={t}
-                    id={`net-arrow-${t}`}
+                    key={type}
+                    id={`net-arrow-${code.key}`}
                     viewBox="0 0 10 10"
-                    refX="9"
-                    refY="5"
-                    markerWidth="6.5"
-                    markerHeight="6.5"
+                    refX={8.5}
+                    refY={5}
+                    markerWidth={code.marker === 'chevron' ? 7 : 6}
+                    markerHeight={code.marker === 'chevron' ? 7 : 6}
                     orient="auto-start-reverse"
                   >
-                    <path d="M 0 1 L 10 5 L 0 9 z" style={{ fill: EDGE_STYLES[t].stroke }} />
+                    {code.marker === 'dot' ? (
+                      <circle cx="5" cy="5" r="2.6" style={{ fill: code.stroke }} />
+                    ) : code.marker === 'chevron' ? (
+                      <path d="M 1 1 L 9 5 L 1 9" fill="none" stroke={code.stroke} strokeWidth="1.8" />
+                    ) : (
+                      <path d="M 0 1.5 L 10 5 L 0 8.5 z" style={{ fill: code.stroke }} />
+                    )}
                   </marker>
                 ))}
               </defs>
               <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
-                {/* soft zone bands */}
-                {layout.zones.map((z) => (
-                  <g key={z.key} aria-hidden>
-                    <rect
-                      x={z.x}
-                      y={z.y}
-                      width={z.w}
-                      height={z.h}
-                      rx={14}
-                      fill="var(--surface)"
-                      fillOpacity={0.45}
-                      stroke="var(--hairline)"
-                      strokeDasharray="6 5"
-                    />
-                    <text
-                      x={z.x + 14}
-                      y={z.y + 20}
-                      className="seal-label"
-                      fill="var(--ink-3)"
-                      fontSize={10}
-                      letterSpacing="0.08em"
-                    >
-                      {truncateLabel(z.label, 42).toUpperCase()}
-                    </text>
-                  </g>
-                ))}
+                {/* mode backdrops: territory islands / band labels / ring guides */}
+                {mode === 'category'
+                  ? layout.territories.map((t) => {
+                      const cat = meridianCategoryOf(t.category);
+                      const colors = categoryColorVars(cat.colorVar);
+                      const dimmed = categoryFilter !== 'all' && categoryFilter !== t.category;
+                      return (
+                        <g key={t.category} opacity={dimmed ? 0.18 : 1} aria-hidden>
+                          <rect
+                            x={t.x}
+                            y={t.y}
+                            width={t.w}
+                            height={t.h}
+                            rx={22}
+                            style={{ fill: colors.soft }}
+                            fillOpacity={0.38}
+                            stroke={colors.stroke}
+                            strokeOpacity={0.32}
+                            strokeWidth={1.2}
+                            strokeDasharray="6 4"
+                          />
+                          <text x={t.x + 18} y={t.y + 26} fontSize={13} fontWeight={700} style={{ fill: colors.stroke }}>
+                            {cat.zh}
+                          </text>
+                          <text
+                            x={t.x + 18 + cat.zh.length * 14 + 10}
+                            y={t.y + 26}
+                            fontSize={10}
+                            className="seal-label"
+                            style={{ fill: 'var(--ink-3)' }}
+                          >
+                            {cat.en.toUpperCase()} · {t.count}
+                          </text>
+                        </g>
+                      );
+                    })
+                  : null}
 
-                {/* edges */}
+                {mode === 'hsk'
+                  ? layout.bands.map((b) => (
+                      <g key={b.band} aria-hidden>
+                        <line
+                          x1={b.x - 64}
+                          y1={0}
+                          x2={b.x - 64}
+                          y2={layout.height}
+                          stroke="var(--hairline)"
+                          strokeDasharray="3 6"
+                          strokeOpacity={0.6}
+                        />
+                        <text
+                          x={b.x}
+                          y={44}
+                          textAnchor="middle"
+                          fontSize={11}
+                          className="seal-label"
+                          style={{ fill: b.band === 0 ? 'var(--ink-3)' : 'var(--ochre)' }}
+                        >
+                          {b.label.toUpperCase()} · {b.count}
+                        </text>
+                      </g>
+                    ))
+                  : null}
+
+                {mode === 'mastery'
+                  ? (() => {
+                      const cx = layout.width / 2;
+                      const cy = layout.height / 2;
+                      return layout.rings.map((r, idx) => {
+                        // labels sit BETWEEN rings (ring 0 in the empty hub) so
+                        // they never collide with medallions or micro-labels
+                        const prevRy = idx > 0 ? layout.rings[idx - 1].ry : 0;
+                        const labelY = idx === 0 ? cy - 10 : cy - (prevRy + r.ry) / 2;
+                        return (
+                          <g key={r.ring} aria-hidden>
+                            <ellipse
+                              cx={cx}
+                              cy={cy}
+                              rx={r.rx}
+                              ry={r.ry}
+                              fill="none"
+                              stroke={
+                                r.ring === 0 ? 'var(--jade)' : r.ring === 1 ? 'var(--ochre)' : 'var(--indigo)'
+                              }
+                              strokeOpacity={0.3}
+                              strokeDasharray="4 4"
+                            />
+                            <text
+                              x={cx}
+                              y={labelY}
+                              textAnchor="middle"
+                              fontSize={9.5}
+                              className="seal-label"
+                              style={{
+                                fill:
+                                  r.ring === 0
+                                    ? 'var(--jade)'
+                                    : r.ring === 1
+                                      ? 'var(--ochre)'
+                                      : 'var(--indigo)',
+                              }}
+                            >
+                              {r.label.toUpperCase()}
+                            </text>
+                          </g>
+                        );
+                      });
+                    })()
+                  : null}
+
+                {/* typed synaptic edges */}
                 {visibleEdges.map((r) => {
-                  const from = nodeMap.get(r.fromLessonId) as LayoutNode;
-                  const to = nodeMap.get(r.toLessonId) as LayoutNode;
-                  const style = edgeStyleFor(r.relationType);
-                  const rf = nodeRadius(statuses.get(from.lessonId)?.status ?? 'not-started', statuses.get(from.lessonId)?.recommended ?? false);
-                  const rt = nodeRadius(statuses.get(to.lessonId)?.status ?? 'not-started', statuses.get(to.lessonId)?.recommended ?? false);
+                  const from = nodeMap.get(r.fromLessonId)!;
+                  const to = nodeMap.get(r.toLessonId)!;
+                  const code = synapseEdgeCodeFor(r.relationType);
                   const dx = to.x - from.x;
                   const dy = to.y - from.y;
                   const dist = Math.hypot(dx, dy) || 1;
-                  const x1 = from.x + (dx / dist) * rf;
-                  const y1 = from.y + (dy / dist) * rf;
-                  const x2 = to.x - (dx / dist) * rt;
-                  const y2 = to.y - (dy / dist) * rt;
-                  const dim =
-                    highlightSet !== null &&
-                    !(highlightSet.has(r.fromLessonId) && highlightSet.has(r.toLessonId));
+                  const x1 = from.x + (dx / dist) * (NEURON_R + 2);
+                  const y1 = from.y + (dy / dist) * (NEURON_R + 2);
+                  const x2 = to.x - (dx / dist) * (NEURON_R + 4);
+                  const y2 = to.y - (dy / dist) * (NEURON_R + 4);
+                  const firing =
+                    chainSet !== null && chainSet.has(r.fromLessonId) && chainSet.has(r.toLessonId);
+                  const dim = chainSet !== null && !firing;
+                  const d = edgePath(x1, y1, x2, y2);
                   return (
-                    <path
+                    <g
                       key={r.id}
-                      d={edgePath(x1, y1, x2, y2)}
-                      fill="none"
-                      style={{ stroke: style.stroke }}
-                      strokeWidth={style.width}
-                      strokeDasharray={style.dash || undefined}
-                      opacity={dim ? 0.12 : highlightSet !== null ? 0.95 : 0.75}
-                      markerEnd={`url(#net-arrow-${r.relationType})`}
-                    />
+                      className="synapse-edge"
+                      style={{ opacity: dim ? 0.12 : chainSet !== null ? 0.95 : 0.75, transition: 'opacity 0.25s ease, stroke-width 0.2s ease' }}
+                    >
+                      <path
+                        d={d}
+                        fill="none"
+                        style={{ stroke: code.stroke }}
+                        strokeWidth={firing ? code.width + 0.9 : code.width}
+                        strokeDasharray={code.dash || undefined}
+                        markerEnd={`url(#net-arrow-${code.key})`}
+                      />
+                      {firing ? (
+                        <path
+                          className="synapse-fire"
+                          d={d}
+                          fill="none"
+                          stroke="var(--accent-gold)"
+                          strokeWidth={2.2}
+                          aria-hidden
+                        />
+                      ) : null}
+                    </g>
                   );
                 })}
 
-                {/* nodes */}
+                {/* rich neuron nodes */}
                 {layout.nodes.map((node) => {
                   const lesson = lessonsById.get(node.lessonId);
                   if (!lesson) return null;
                   const info = statuses.get(node.lessonId);
+                  const staged = stagedIds.has(node.lessonId);
                   return (
-                    <NetworkNode
+                    <MeridianNeuron
                       key={node.lessonId}
                       node={node}
                       lesson={lesson}
                       info={info}
-                      dim={highlightSet !== null && !highlightSet.has(node.lessonId)}
+                      staged={staged}
+                      dim={chainSet !== null && !chainSet.has(node.lessonId)}
                       pulsed={pulseId === node.lessonId}
                       onHover={(id, on) => {
                         setHoveredId(on ? id : (cur) => (cur === id ? null : cur));
@@ -562,7 +774,7 @@ export function NetworkGraph({
                           setTip(null);
                         }
                       }}
-                      onOpen={(cx, cy) => openLesson(node, cx, cy)}
+                      onOpen={(cx, cy) => openLesson(node.lessonId, node, cx, cy)}
                     />
                   );
                 })}
@@ -575,7 +787,7 @@ export function NetworkGraph({
                 className="pointer-events-none absolute z-20 w-56 rounded-card border border-hairline bg-surface p-2.5 shadow-sm"
                 style={{
                   left: tip.sx,
-                  top: tip.sy - (nodeRadius(statuses.get(tip.lessonId)?.status ?? 'not-started', statuses.get(tip.lessonId)?.recommended ?? false) + 10) * view.k,
+                  top: tip.sy - (NEURON_R + 10) * view.k,
                   transform: 'translate(-50%, -100%)',
                 }}
                 role="tooltip"
@@ -592,7 +804,11 @@ export function NetworkGraph({
                       </SealBadge>
                     );
                   })()}
-                  {hoverLesson.level ? <SealBadge tone="outline" mono>{hoverLesson.level}</SealBadge> : null}
+                  {hoverLesson.level ? (
+                    <SealBadge tone="outline" mono>
+                      {hoverLesson.level}
+                    </SealBadge>
+                  ) : null}
                   <SealBadge tone="neutral" mono>
                     {Math.round(statuses.get(hoverLesson.id)?.percent ?? 0)}%
                   </SealBadge>
@@ -610,33 +826,52 @@ export function NetworkGraph({
               </div>
             ) : null}
 
-            {/* legend */}
+            {/* legend — archetypes + edge codes + overlays */}
             {legendOpen ? (
-              <div className="absolute right-2 top-2 z-20 w-52 rounded-card border border-hairline bg-surface p-2.5 shadow-sm">
-                <div className="seal-label mb-1.5 text-ink-3">Connection codes</div>
-                <ul className="space-y-1.5">
-                  {LESSON_RELATION_TYPES.map((t) => {
-                    const s = EDGE_STYLES[t];
-                    return (
-                      <li key={t} className="flex items-center gap-2">
-                        <svg width="34" height="8" aria-hidden className="shrink-0">
-                          <line
-                            x1="0"
-                            y1="4"
-                            x2="34"
-                            y2="4"
-                            style={{ stroke: s.stroke }}
-                            strokeWidth={s.width}
-                            strokeDasharray={s.dash || undefined}
-                          />
-                        </svg>
-                        <span className="text-[11px] text-ink-2">{LESSON_RELATION_LABELS[t]}</span>
-                      </li>
-                    );
-                  })}
+              <div className="net-legend absolute bottom-3 left-3 z-20 max-w-[calc(100%-24px)] rounded-card border border-hairline bg-surface/95 p-3 shadow-sm">
+                <div className="seal-label mb-1.5 text-ink-3">Archetypes 形制</div>
+                <ul className="mb-2 grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-3">
+                  {(Object.keys(ARCHETYPE_LABELS) as LessonArchetype[]).map((a) => (
+                    <li key={a} className="flex items-center gap-2">
+                      <svg width="20" height="20" viewBox="-13 -13 26 26" aria-hidden className="shrink-0">
+                        <ArchetypeShape archetype={a} stroke="var(--ink-2)" tint="var(--subtle)" />
+                      </svg>
+                      <span className="text-[11px] text-ink-2">
+                        {ARCHETYPE_LABELS[a].zh} {ARCHETYPE_LABELS[a].en}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="seal-label mb-1.5 border-t border-hairline pt-2 text-ink-3">
+                  Synaptic edges 连接
+                </div>
+                <ul className="grid grid-cols-2 gap-x-4 gap-y-1">
+                  {(['prerequisite', 'continuation', 'deepens', 'contrasts', 'branch', 'related'] as const).map(
+                    (t) => {
+                      const code = SYNAPSE_EDGE_CODES[t];
+                      return (
+                        <li key={t} className="flex items-center gap-2">
+                          <svg width="34" height="8" aria-hidden className="shrink-0">
+                            <line
+                              x1="0"
+                              y1="4"
+                              x2="34"
+                              y2="4"
+                              style={{ stroke: code.stroke }}
+                              strokeWidth={Math.min(3, code.width)}
+                              strokeDasharray={code.dash || undefined}
+                            />
+                          </svg>
+                          <span className="text-[11px] text-ink-2">{code.label}</span>
+                        </li>
+                      );
+                    },
+                  )}
                 </ul>
                 <div className="mt-2 border-t border-hairline pt-2 text-[10px] leading-relaxed text-ink-3">
-                  Hover a lesson to trace its prerequisite chain and branches. Drag to pan · wheel to zoom.
+                  Hover a neuron to fire golden synapses along its whole upstream chain and downstream
+                  unlock tree. Halo = recommended next · marching ring = staged AI draft · jade seal =
+                  mastered. Drag to pan · wheel to zoom.
                 </div>
               </div>
             ) : null}
@@ -657,48 +892,163 @@ export function NetworkGraph({
 }
 
 // ---------------------------------------------------------------------------
-// one network node — the full visual grammar
+// The archetype medallion shape (shared by nodes + legend)
 // ---------------------------------------------------------------------------
 
-function NetworkNode({
+function ArchetypeShape({
+  archetype,
+  stroke,
+  tint,
+  wordCount,
+}: {
+  archetype: LessonArchetype;
+  stroke: string;
+  tint: string;
+  wordCount?: number;
+}) {
+  switch (archetype) {
+    case 'grammar':
+      return (
+        <>
+          <circle r={24} style={{ fill: tint }} stroke={stroke} strokeWidth={1.5} />
+          <circle r={19.5} fill="none" stroke={stroke} strokeWidth={0.7} strokeOpacity={0.45} />
+          <path d="M -8 12 H 8 M -5 15 H 5" stroke={stroke} strokeWidth={1.1} strokeLinecap="round" opacity={0.75} />
+        </>
+      );
+    case 'vocab':
+      return (
+        <>
+          <rect x={-23} y={-23} width={46} height={46} rx={9} style={{ fill: tint }} stroke={stroke} strokeWidth={1.5} />
+          {wordCount ? (
+            <text y={15} textAnchor="middle" fontSize={8} className="font-mono" style={{ fill: stroke }}>
+              {wordCount}w
+            </text>
+          ) : null}
+        </>
+      );
+    case 'reading':
+      return (
+        <>
+          <rect x={-27} y={-21} width={54} height={42} rx={18} style={{ fill: tint }} stroke={stroke} strokeWidth={1.5} />
+          <path d="M -9 12 H 9 M -7 15 H 7" stroke={stroke} strokeWidth={1.1} opacity={0.7} />
+        </>
+      );
+    case 'speaking':
+      return (
+        <>
+          <circle r={24} style={{ fill: tint }} stroke={stroke} strokeWidth={1.5} />
+          <path
+            d="M -9 12 Q -4 8 0 12 T 9 12"
+            fill="none"
+            stroke={stroke}
+            strokeWidth={1.2}
+            strokeLinecap="round"
+          />
+        </>
+      );
+    case 'tutor':
+      return (
+        <>
+          <polygon
+            points="0,-27 27,0 0,27 -27,0"
+            style={{ fill: tint }}
+            stroke={stroke}
+            strokeWidth={1.5}
+            strokeLinejoin="round"
+          />
+          <circle cx={0} cy={14} r={1.8} style={{ fill: stroke }} />
+        </>
+      );
+    case 'checkpoint':
+    default:
+      return (
+        <>
+          <polygon
+            points="-11,-25 11,-25 25,-11 25,11 11,25 -11,25 -25,11 -25,-11"
+            style={{ fill: tint }}
+            stroke="var(--accent-gold)"
+            strokeWidth={1.8}
+            strokeLinejoin="round"
+          />
+          <path d="M -7 14 H 7" stroke="var(--accent-gold)" strokeWidth={1.2} />
+        </>
+      );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// One rich neuron node — archetype medallion + mastery ring + overlays
+// ---------------------------------------------------------------------------
+
+function MeridianNeuron({
   node,
   lesson,
   info,
+  staged,
   dim,
   pulsed,
   onHover,
   onOpen,
 }: {
-  node: LayoutNode;
+  node: { lessonId: string; x: number; y: number; category: CategoryId; archetype: LessonArchetype };
   lesson: LessonRow;
   info: LessonNodeInfo | undefined;
+  staged: boolean;
   dim: boolean;
   pulsed: boolean;
   onHover: (id: string, on: boolean) => void;
   onOpen: (clientX?: number, clientY?: number) => void;
 }) {
   const status = info?.status ?? 'not-started';
-  const r = nodeRadius(status, info?.recommended ?? false);
   const percent = info?.percent ?? 0;
-  const pillText = difficultyPill(lesson);
-  const pillW = pillText.length * 5.4 + 14;
+  const overlay = neuronOverlay({ status, recommended: info?.recommended ?? false, staged });
+  const cat = meridianCategoryOf(node.category);
+  const colors = categoryColorVars(cat.colorVar);
+  const glyph = focalGlyphFor(lesson);
+  const labels = nodeMicroLabels(lesson);
+  const dots = difficultyDots(lesson);
+  const archetype = node.archetype || archetypeForLesson(lesson);
+
+  const ringColor =
+    overlay === 'mastered'
+      ? 'var(--jade)'
+      : overlay === 'in-progress'
+        ? 'var(--ochre)'
+        : overlay === 'recommended'
+          ? 'var(--cinnabar)'
+          : overlay === 'staged'
+            ? 'var(--accent-gold)'
+            : 'var(--indigo)';
+
+  const C = 2 * Math.PI * NEURON_R;
 
   return (
     <g
+      className="neuron-node"
+      data-lesson-id={lesson.id}
       transform={`translate(${node.x},${node.y})`}
-      opacity={dim ? 0.4 : 1}
-      style={{ cursor: 'pointer' }}
+      style={{
+        cursor: 'pointer',
+        opacity: dim ? 0.22 : 1,
+        transition: 'transform 0.55s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease',
+      }}
       role="button"
       tabIndex={0}
-      aria-label={`${lesson.title} — ${status === 'not-started' ? 'not started' : status === 'in-progress' ? `${Math.round(percent)}% complete` : 'completed'}${info?.recommended ? ', recommended next' : ''}. ${lesson.level}. Activate for actions.`}
+      aria-label={`${lesson.title} — ${lesson.level}. ${
+        overlay === 'mastered'
+          ? 'mastered'
+          : overlay === 'in-progress'
+            ? `${Math.round(percent)}% complete`
+            : overlay === 'recommended'
+              ? 'recommended next'
+              : overlay === 'staged'
+                ? 'staged AI draft pending review'
+                : 'not started'
+      }. Activate to open the lesson inspector.`}
       onPointerEnter={() => onHover(lesson.id, true)}
       onPointerLeave={() => onHover(lesson.id, false)}
       onFocus={() => onHover(lesson.id, true)}
       onBlur={() => onHover(lesson.id, false)}
-      onClick={(e) => {
-        e.stopPropagation();
-        onOpen(e.clientX, e.clientY);
-      }}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
@@ -706,94 +1056,99 @@ function NetworkNode({
         }
       }}
     >
-      {/* recommended-next pulse ring (decorative) */}
-      {info?.recommended ? (
-        <circle r={r + 5} fill="none" stroke="var(--cinnabar)" strokeWidth={1.5} strokeOpacity={0.75} aria-hidden>
-          <animate attributeName="r" values={`${r + 3};${r + 12};${r + 3}`} dur="2s" repeatCount="indefinite" />
-          <animate attributeName="stroke-opacity" values="0.75;0.12;0.75" dur="2s" repeatCount="indefinite" />
-        </circle>
+      {/* generous hit target (touch-friendly before zoom) */}
+      <circle r={NEURON_R + 8} fill="transparent" aria-hidden />
+
+      {/* recommended-next halo — animated gold pulse ring */}
+      {overlay === 'recommended' ? (
+        <circle
+          className="halo-pulse"
+          r={NEURON_R + 4}
+          fill="none"
+          stroke="var(--accent-gold)"
+          strokeWidth={1.6}
+          aria-hidden
+        />
       ) : null}
 
       {/* focus/pulse ring (graph focus request) */}
       {pulsed ? (
-        <circle r={r + 6} fill="none" stroke="var(--cinnabar)" strokeWidth={2.5} aria-hidden>
+        <circle r={NEURON_R + 8} fill="none" stroke="var(--cinnabar)" strokeWidth={2.5} aria-hidden>
           <animate attributeName="stroke-opacity" values="1;0.2;1" dur="0.9s" repeatCount="indefinite" />
         </circle>
       ) : null}
 
-      {/* base */}
-      <circle
-        r={r}
-        fill={status === 'completed' ? 'var(--jade)' : 'var(--surface)'}
-        stroke={status === 'completed' ? 'var(--jade)' : status === 'in-progress' ? 'var(--ochre)' : 'var(--strong)'}
-        strokeWidth={status === 'not-started' ? 1 : 1.5}
+      {/* radial mastery progress ring */}
+      <circle r={NEURON_R} fill="none" stroke="var(--hairline)" strokeWidth={2.2} opacity={0.55} aria-hidden />
+      {overlay === 'staged' ? (
+        <circle
+          className="march-ants"
+          r={NEURON_R}
+          fill="none"
+          stroke="var(--accent-gold)"
+          strokeWidth={2.4}
+          aria-hidden
+        />
+      ) : percent > 0 ? (
+        <circle
+          r={NEURON_R}
+          fill="none"
+          stroke={ringColor}
+          strokeWidth={3}
+          strokeDasharray={C}
+          strokeDashoffset={C * (1 - percent / 100)}
+          transform="rotate(-90)"
+          strokeLinecap="round"
+          aria-hidden
+        />
+      ) : (
+        <circle r={NEURON_R} fill="none" stroke="var(--indigo)" strokeWidth={1.4} opacity={0.65} aria-hidden />
+      )}
+
+      {/* archetype medallion + focal glyph + interior micro-icon */}
+      <ArchetypeShape
+        archetype={archetype}
+        stroke={ringColor}
+        tint={colors.soft}
+        wordCount={archetype === 'vocab' ? lesson.targetVocab.length : undefined}
       />
+      <text
+        y={3}
+        textAnchor="middle"
+        fontSize={18}
+        fontWeight={700}
+        style={{ fill: 'var(--ink)' }}
+        aria-hidden
+      >
+        {glyph}
+      </text>
 
-      {/* in-progress: ochre completion arc + the number inside */}
-      {status === 'in-progress' ? (
-        <>
-          <circle
-            r={r - 5}
-            fill="none"
-            stroke="var(--ochre)"
-            strokeWidth={4}
-            strokeLinecap="butt"
-            strokeDasharray={`${(percent / 100) * 2 * Math.PI * (r - 5)} ${2 * Math.PI * (r - 5)}`}
-            transform="rotate(-90)"
-          />
-          <text
-            textAnchor="middle"
-            dy="0.35em"
-            fontSize={11}
-            fill="var(--ink)"
-            className="font-mono"
-            aria-hidden
-          >
-            {Math.round(percent)}
-          </text>
-        </>
-      ) : null}
-
-      {/* completed: check + the cinnabar seal flair (SealBadge pattern) */}
-      {status === 'completed' ? (
-        <>
+      {/* mastered — the cinnabar seal tick */}
+      {overlay === 'mastered' ? (
+        <g transform="translate(21,-21)" aria-hidden>
+          <rect x={-7.5} y={-7.5} width={15} height={15} rx={2.5} style={{ fill: 'var(--cinnabar)' }} />
           <path
-            d={`M ${-r * 0.42} ${r * 0.02} L ${-r * 0.1} ${r * 0.34} L ${r * 0.46} ${-r * 0.3}`}
+            d="M -3.5 0.5 L -1 3 L 4 -2.5"
             fill="none"
             stroke="var(--surface)"
-            strokeWidth={3.4}
+            strokeWidth={1.7}
             strokeLinecap="round"
             strokeLinejoin="round"
-            aria-hidden
           />
-          <g transform={`translate(${r * 0.66},${-r * 0.66})`} aria-hidden>
-            <rect x={-7.5} y={-7.5} width={15} height={15} rx={2} fill="var(--cinnabar)" />
-            <text textAnchor="middle" dy="0.35em" fontSize={9} fill="var(--surface)" className="seal-label">
-              完
-            </text>
-          </g>
-        </>
+        </g>
       ) : null}
 
-      {/* not-started keeps a quiet stone ring — no extra decoration */}
-
-      {/* label + pill */}
-      <text y={r + 15} textAnchor="middle" fontSize={11} fill="var(--ink)" aria-hidden>
-        {truncateLabel(lesson.title, 18)}
+      {/* bilingual micro-label + 1–4 difficulty dots */}
+      <text y={NEURON_R + 16} textAnchor="middle" fontSize={11.5} fontWeight={600} style={{ fill: 'var(--ink)' }} aria-hidden>
+        {labels.zh}
       </text>
-      <g transform={`translate(0,${r + 23})`} aria-hidden>
-        <rect
-          x={-pillW / 2}
-          y={0}
-          width={pillW}
-          height={15}
-          rx={3}
-          fill="var(--subtle)"
-          stroke="var(--hairline)"
-        />
-        <text textAnchor="middle" y={11} fontSize={9} fill="var(--ink-2)" className="seal-label">
-          {pillText}
-        </text>
+      <text y={NEURON_R + 28} textAnchor="middle" fontSize={9.5} style={{ fill: 'var(--ink-3)' }} aria-hidden>
+        {labels.en}
+      </text>
+      <g transform={`translate(${-10.5},${NEURON_R + 36})`} aria-hidden>
+        {[1, 2, 3, 4].map((d) => (
+          <circle key={d} cx={(d - 1) * 7} cy={0} r={2} style={{ fill: d <= dots ? ringColor : 'var(--hairline)' }} />
+        ))}
       </g>
     </g>
   );

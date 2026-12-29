@@ -1,19 +1,30 @@
 'use client';
 
 /**
- * AppShell — grouped collapsible navigation rail (DAILY / WORKBENCH /
- * PRACTICE & MODEL), 52px top utility bar with ⌘K palette + theme toggle,
- * offline/sync badge pinned at rail bottom, and mobile PWA bottom nav.
+ * AppShell — the V5 shell.
  *
- * Ergonomics:
+ * NAV_WINGS (src/lib/nav/wings.ts) is the single source of navigation truth:
+ * the desktop rail renders wing-grouped sections, the atlas-mode top bar
+ * renders one view tab per wing, and the mobile bottom nav + "More" drawer
+ * render the same flattened list. No route is hardcoded here.
+ *
+ * Chrome contract: useChrome() exposes variant v1/v2/v3 (V1 Classic Scholar /
+ * V2 Courtyard Atlas / V3 Living Sanctuary), navMode atlas|sidebar, pinyinMode
+ * and reducedMotion — all toggled from the top bar and persisted by
+ * ChromeProvider. V1 discipline: the classic variant always forces the
+ * sidebar rail (atlas chrome is a V2/V3 feature).
+ *
+ * Ergonomics kept from previous waves:
  *  - `[` toggles the rail between 220px and 64px (icon rail with tooltips)
- *  - dense multi-pane routes (reader, lesson runner, OCR, notes, review)
- *    auto-collapse the rail on viewports < 1440px (13-inch protection)
- *  - ≤768px: bottom nav (Dashboard, Reader, Review, Dictionary, More drawer)
+ *  - dense multi-pane routes auto-collapse the rail below 1440px
+ *  - ≤768px: bottom nav + "More" drawer (all wings), ⌘K palette, theme cycle
+ *  - MCP snapshot pump + AI Bridge drawer + offline/sync badge at rail bottom
+ *  - V5 motion: <LivingWorldCanvas /> behind everything + <DragonCeremony />
+ *    mounted exactly once at the shell root.
  */
 import * as React from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
 import {
   BookOpenText,
@@ -36,11 +47,16 @@ import {
   Command,
   FileCheck2,
   Sparkles,
+  Camera,
+  Pause,
 } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useUi, useSettings, useSyncStatus } from '@/lib/settings/store';
-import { useChrome } from '@/components/shell/ChromeProvider';
+import { useUi, useSyncStatus } from '@/lib/settings/store';
+import { useChrome, type UiVariant } from '@/components/shell/ChromeProvider';
 import { HanziChrome } from '@/components/ui/HanziChrome';
+import { NAV_WINGS, wingRouteList } from '@/lib/nav/wings';
+import { LivingWorldCanvas } from '@/components/motion/LivingWorldCanvas';
+import { DragonCeremony } from '@/components/motion/DragonCeremony';
 import { useTheme } from './ThemeProvider';
 import { CommandPalette } from './CommandPalette';
 import { useDueBadge } from './dueBadge';
@@ -60,48 +76,73 @@ export function useAIBridgeAction() {
 }
 
 type NavItem = {
-  href: string;
+  href?: string;
   label: string;
   /** v5.5 Hanzi title for the living chrome lockup (sanctuary skin only) */
   zh?: string;
+  /** drawer-only entry: opens the AI Bridge relay drawer (灵枢) */
+  drawerAction?: 'bridge';
   icon: React.ComponentType<{ size?: number | string; className?: string }>;
-  badge?: React.ReactNode;
 };
 
-const GROUPS: { label: string; items: NavItem[] }[] = [
-  {
-    label: 'Daily',
-    items: [
-      { href: '/atlas', label: 'Atlas', zh: '行图', icon: LayoutGrid },
-      { href: '/', label: 'Dashboard', zh: '书院总览', icon: LayoutGrid },
-      { href: '/review', label: 'Review', zh: '温故', icon: BookMarked },
-      { href: '/learn', label: 'Learn', zh: '经络课图', icon: BookOpenText },
-    ],
-  },
-  {
-    label: 'Workbench',
-    items: [
-      { href: '/reader', label: 'Reader', zh: '阅卷', icon: BookOpenText },
-      { href: '/dictionary', label: 'Dictionary', zh: '字海', icon: BookOpenText },
-      { href: '/notes', label: 'Notes', zh: '藏书阁', icon: NotebookText },
-      { href: '/tutor', label: 'AI Tutor', zh: '问师', icon: Sparkles },
-      { href: '/context', label: 'Context', zh: '语境库', icon: DatabaseZap },
-    ],
-  },
-  {
-    label: 'Practice & Model',
-    items: [
-      { href: '/handwriting', label: 'Handwriting', zh: '书法台', icon: PenLine },
-      { href: '/speaking', label: 'Speaking', zh: '音律', icon: Speech },
-      { href: '/practice', label: 'Practice', zh: '演练', icon: PenLine },
-      { href: '/exams', label: 'Exams', zh: '考场', icon: FileCheck2 },
-      { href: '/progress', label: 'Progress', zh: '考工记', icon: TrendingUp },
-    ],
-  },
+/** path → icon for the wing-derived rail (one small map, no per-wing data). */
+const PATH_ICONS: Record<string, React.ComponentType<{ size?: number | string; className?: string }>> = {
+  '/': LayoutGrid,
+  '/review': BookMarked,
+  '/tutor': Sparkles,
+  '/learn': BookOpenText,
+  '/reader': BookOpenText,
+  '/dictionary': BookMarked,
+  '/notes': NotebookText,
+  '/context': DatabaseZap,
+  '/practice': PenLine,
+  '/handwriting': PenLine,
+  '/handwriting/ocr': Camera,
+  '/speaking': Speech,
+  '/exams': FileCheck2,
+  '/progress': TrendingUp,
+  '/settings': Settings2,
+  '/atlas': LayoutGrid,
+};
+
+/** NAV_WINGS-derived rail data — wings become groups, routes become items. */
+const RAIL_GROUPS: { label: string; zh: string; items: NavItem[] }[] = NAV_WINGS.map((wing) => ({
+  label: wing.en,
+  zh: wing.zh,
+  items: wing.routes.map((route) => ({
+    href: route.path,
+    label: route.en,
+    zh: route.zh,
+    drawerAction: route.drawerAction,
+    icon: route.path ? (PATH_ICONS[route.path] ?? LayoutGrid) : Sparkles,
+  })),
+}));
+
+/** Atlas-mode primary view tabs — one per wing (its first route) + the Atlas. */
+const VIEW_TABS: { href: string; zh: string; en: string }[] = [
+  { href: '/atlas', zh: '行图', en: 'Atlas' },
+  ...wingRouteList()
+    .filter(({ wing, route }) => route.path && wing.routes[0]?.path === route.path)
+    .map(({ route }) => ({ href: route.path as string, zh: route.zh, en: route.en })),
 ];
+
+/** Mobile bottom-bar shortcuts (verified members of NAV_WINGS). */
+const MOBILE_SHORTCUTS = ['/', '/review', '/reader', '/dictionary'];
 
 /** Routes that get the auto-collapse on <1440px. */
 const DENSE_ROUTES = ['/reader', '/review', '/notes', '/handwriting', '/handwriting/ocr', '/learn/', '/exams/run/'];
+
+/** Most-specific prefix match — the active leaf (never two actives on
+ *  nested paths like /handwriting vs /handwriting/ocr). */
+function activeHrefFor(pathname: string, hrefs: (string | undefined)[]): string | undefined {
+  let best: string | undefined;
+  for (const href of hrefs) {
+    if (!href) continue;
+    const match = href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`);
+    if (match && (!best || href.length > best.length)) best = href;
+  }
+  return best;
+}
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -109,7 +150,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [isMobile, setIsMobile] = React.useState(false);
   const [autoCollapsed, setAutoCollapsed] = React.useState(false);
   const { open: bridgeOpen, setOpen: setBridgeOpen, request, openFor } = useBridgeDrawerLocal();
-  const { uiSkin, navMode } = useChrome();
+  const { variant, navMode } = useChrome();
 
   const openBridge = React.useCallback(
     (task: AiTaskType, intent: string, params?: Record<string, unknown>) => {
@@ -204,11 +245,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [manualCollapsed, autoCollapsed]);
 
+  // V1 discipline: the classic variant always shows the sidebar rail —
+  // the architectural atlas chrome is a V2/V3 feature.
+  const showRail = !isMobile && (variant === 'v1' || navMode === 'sidebar');
+
   return (
     <BridgeCtx.Provider value={{ openBridge }}>
+      {/* V5 living world — fixed behind everything (v1: display:none, v2: static 12%) */}
+      <LivingWorldCanvas />
       <AppShellBody
         isMobile={isMobile}
-        showRail={!isMobile && (uiSkin === 'classic' || navMode === 'sidebar')}
+        showRail={showRail}
         collapsed={effectiveCollapsed}
         onToggleRail={() => setManualCollapsed(!effectiveCollapsed)}
         onOpenBridge={() => setBridgeOpen(true)}
@@ -218,6 +265,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {isMobile && <MobileNav />}
       <CommandPalette />
       <IngestOverlay />
+      <DragonCeremony />
       <BridgeExchangeDrawer open={bridgeOpen} setOpen={setBridgeOpen} request={request} />
     </BridgeCtx.Provider>
   );
@@ -240,11 +288,11 @@ function AppShellBody({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex h-dvh w-full flex-col overflow-hidden bg-canvas md:flex-row">
+    <div className="app-shell-root relative z-[2] flex h-dvh w-full flex-col overflow-hidden bg-canvas md:flex-row">
       {showRail && <Rail collapsed={collapsed} onToggle={onToggleRail} onOpenBridge={onOpenBridge} />}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="relative z-[2] flex min-h-0 min-w-0 flex-1 flex-col">
         {!isMobile && <TopBar onOpenBridge={onOpenBridge} />}
-        <main className="min-h-0 flex-1 overflow-y-auto">{children}</main>
+        <main className="relative z-[1] min-h-0 flex-1 overflow-y-auto">{children}</main>
       </div>
     </div>
   );
@@ -261,10 +309,15 @@ function useBridgeDrawerLocal() {
 }
 
 // ---------------------------------------------------------------------------
-// Desktop rail
+// Desktop rail — wing-grouped from NAV_WINGS
 // ---------------------------------------------------------------------------
 function Rail({ collapsed, onToggle, onOpenBridge }: { collapsed: boolean; onToggle: () => void; onOpenBridge: () => void }) {
   const due = useDueBadge();
+  const pathname = usePathname();
+  const activeHref = activeHrefFor(
+    pathname,
+    RAIL_GROUPS.flatMap((g) => g.items.map((i) => i.href)),
+  );
   return (
     <nav
       className="drawer-enter hidden shrink-0 border-r border-hairline bg-rail md:flex md:flex-col"
@@ -284,22 +337,32 @@ function Rail({ collapsed, onToggle, onOpenBridge }: { collapsed: boolean; onTog
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
-        {GROUPS.map((group) => (
+        {RAIL_GROUPS.map((group) => (
           <div key={group.label} className="mb-3">
-            {!collapsed && <div className="seal-label px-2 pb-1.5 pt-2 text-ink-3">{group.label}</div>}
+            {!collapsed && (
+              <div className="seal-label px-2 pb-1.5 pt-2 text-ink-3" title={group.zh}>
+                {group.label}
+              </div>
+            )}
             <div className="divider-classical" aria-hidden />
             <div className="space-y-0.5 pt-1.5">
               {group.items.map((item) => (
-                <RailItem key={item.href} item={item} collapsed={collapsed} dueBadge={item.href === '/review' && due > 0 ? due : undefined} />
+                <RailItem
+                  key={item.href ?? item.label}
+                  item={item}
+                  collapsed={collapsed}
+                  active={item.href !== undefined && item.href === activeHref}
+                  dueBadge={item.href === '/review' && due > 0 ? due : undefined}
+                  onOpenBridge={onOpenBridge}
+                />
               ))}
             </div>
           </div>
         ))}
       </div>
 
-      {/* footer: settings + AI bridge + sync status */}
+      {/* footer: AI bridge + sync status (settings lives in the system wing) */}
       <div className="border-t border-hairline px-2 py-2">
-        <RailItem item={{ href: '/settings', label: 'Settings', icon: Settings2 }} collapsed={collapsed} />
         <StagedAIBadge compact={collapsed} onOpen={onOpenBridge} />
         <SyncBadge compact={collapsed} />
       </div>
@@ -316,12 +379,41 @@ function Rail({ collapsed, onToggle, onOpenBridge }: { collapsed: boolean; onTog
   );
 }
 
-function RailItem({ item, collapsed, dueBadge }: { item: NavItem; collapsed: boolean; dueBadge?: number }) {
-  const pathname = usePathname();
+function RailItem({
+  item,
+  collapsed,
+  active,
+  dueBadge,
+  onOpenBridge,
+}: {
+  item: NavItem;
+  collapsed: boolean;
+  active: boolean;
+  dueBadge?: number;
+  onOpenBridge: () => void;
+}) {
   const { uiSkin } = useChrome();
-  const active = item.href === '/' ? pathname === '/' : pathname.startsWith(item.href);
-  const Icon = item.icon;
   const sanctuary = uiSkin === 'sanctuary';
+
+  // drawer-only entry (灵枢 AI Bridge) — a button, not a route
+  if (item.drawerAction === 'bridge' || item.href === undefined) {
+    return (
+      <button
+        type="button"
+        onClick={onOpenBridge}
+        title={`灵枢 · AI Bridge — the autonomous copilot relay drawer`}
+        className={cn(
+          'relative flex w-full items-center gap-2.5 rounded-card px-2 py-1.5 text-left text-[13px] font-medium state-change',
+          collapsed && 'justify-center px-0',
+          'text-ochre hover:bg-surface/70',
+        )}
+      >
+        <item.icon size={16} />
+        {!collapsed && <span className="truncate">AI Bridge · 灵枢</span>}
+      </button>
+    );
+  }
+
   return (
     <Link
       href={item.href}
@@ -344,7 +436,7 @@ function RailItem({ item, collapsed, dueBadge }: { item: NavItem; collapsed: boo
         )
       ) : (
         <>
-          <Icon size={16} />
+          <item.icon size={16} />
           {!collapsed && <span className="truncate">{item.label}</span>}
         </>
       )}
@@ -408,24 +500,24 @@ function SyncBadge({ compact }: { compact: boolean }) {
 }
 
 // ---------------------------------------------------------------------------
-// Top utility bar — v5.5 sanctuary controls
+// Top utility bar — V5 variant system controls
 // ---------------------------------------------------------------------------
-const VIEW_TABS: { href: string; zh: string; en: string }[] = [
-  { href: '/atlas', zh: '行图', en: 'Atlas' },
-  { href: '/', zh: '书院总览', en: 'Dashboard' },
-  { href: '/learn', zh: '经络课图', en: 'Network' },
-  { href: '/dictionary', zh: '字海', en: 'Dictionary' },
+const VARIANT_CONTROL: { id: UiVariant; label: string; title: string }[] = [
+  { id: 'v1', label: 'V1', title: 'V1 Classic Scholar 素学 — clean sidebar, crisp hairlines, zero ambient overhead' },
+  { id: 'v2', label: 'V2', title: 'V2 Courtyard Atlas 庭园行图 — 2×2 architectural wings + static ink-wash backdrop' },
+  { id: 'v3', label: 'V3', title: 'V3 Living Sanctuary 千里书院 — living wings + 60fps living world' },
 ];
 
 function TopBar({ onOpenBridge }: { onOpenBridge: () => void }) {
   const { setCommandPalette } = useUi();
   const { theme, setTheme } = useTheme();
   const { label } = useSyncStatus();
-  const { uiSkin, navMode, setNavMode, pinyinMode, setPinyinMode } = useChrome();
+  const { uiSkin, variant, navMode, setNavMode, setVariant, pinyinMode, setPinyinMode, reducedMotion, setReducedMotion } = useChrome();
   const pathname = usePathname();
   const sanctuary = uiSkin === 'sanctuary';
 
-  const tabActive = (href: string) => (href === '/' ? pathname === '/' : pathname.startsWith(href));
+  const tabActive = (href: string) =>
+    href === '/atlas' ? pathname === '/atlas' : activeHrefFor(pathname, VIEW_TABS.map((t) => t.href)) === href;
 
   return (
     <header className="flex h-[52px] shrink-0 items-center gap-2 border-b border-hairline bg-surface px-4">
@@ -465,6 +557,54 @@ function TopBar({ onOpenBridge }: { onOpenBridge: () => void }) {
           <span className="h-1.5 w-1.5 rounded-full bg-jade" />
           {label}
         </span>
+
+        {/* V5 — compact variant segmented control (素学 / 庭园行图 / 千里书院) */}
+        <div
+          className="hidden items-center overflow-hidden rounded-card border border-hairline md:flex"
+          role="group"
+          aria-label="Design variant"
+        >
+          {VARIANT_CONTROL.map((v) => {
+            const active = variant === v.id;
+            return (
+              <button
+                key={v.id}
+                type="button"
+                onClick={() => setVariant(v.id)}
+                title={v.title}
+                aria-pressed={active}
+                className={cn(
+                  'state-change flex h-8 items-center px-2.5 font-mono text-[11px]',
+                  active ? 'font-semibold' : 'text-ink-3 hover:text-ink-2',
+                )}
+                style={active ? { background: 'var(--accent-gold-soft)', color: 'var(--accent-gold)' } : undefined}
+              >
+                {v.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* V5 — Reduced Motion pill (动静): pauses every ambient animation */}
+        <button
+          type="button"
+          onClick={() => setReducedMotion(!reducedMotion)}
+          aria-pressed={reducedMotion}
+          title={
+            reducedMotion
+              ? 'Reduced Motion 静 — every ambient animation paused. Click to restore the living world.'
+              : 'Full Motion 生 — the living world runs. Click to pause every ambient animation.'
+          }
+          aria-label="Toggle reduced motion"
+          className={cn(
+            'state-change hidden h-8 items-center gap-1.5 rounded-card border px-2.5 font-hanzi text-[12px] md:flex',
+            !reducedMotion && 'border-hairline text-ink-2 hover:border-strong hover:text-ink',
+          )}
+          style={reducedMotion ? { borderColor: 'var(--accent-gold)', background: 'var(--accent-gold-soft)', color: 'var(--accent-gold)' } : undefined}
+        >
+          <Pause size={13} />
+          <span>动静 Motion</span>
+        </button>
 
         {/* v5.5 — Architectural Atlas (行图) ↔ Classic Sidebar (侧栏) */}
         {sanctuary && (
@@ -526,22 +666,31 @@ function ThemeToggle({ theme, setTheme }: { theme: 'day' | 'night' | 'system'; s
 }
 
 // ---------------------------------------------------------------------------
-// Mobile bottom nav + More drawer
+// Mobile bottom nav + More drawer (NAV_WINGS-derived)
 // ---------------------------------------------------------------------------
 function MobileNav() {
   const pathname = usePathname();
   const { mobileDrawerOpen, setMobileDrawer } = useUi();
-  const items: NavItem[] = [
-    { href: '/', label: 'Dashboard', icon: LayoutGrid },
-    { href: '/reader', label: 'Reader', icon: BookOpenText },
-    { href: '/review', label: 'Review', icon: BookMarked },
-    { href: '/dictionary', label: 'Dictionary', icon: BookOpenText },
-  ];
+  const { openBridge } = useAIBridgeAction();
+
+  const shortcuts = MOBILE_SHORTCUTS.map((path) => {
+    const item = RAIL_GROUPS.flatMap((g) => g.items).find((i) => i.href === path);
+    return item as NavItem;
+  }).filter(Boolean);
+  const activeHref = activeHrefFor(
+    pathname,
+    RAIL_GROUPS.flatMap((g) => g.items.map((i) => i.href)),
+  );
+
   return (
     <>
       <nav className="flex h-16 items-stretch border-t border-hairline bg-surface md:hidden" aria-label="Mobile navigation">
-        {items.map((item) => (
-          <Link key={item.href} href={item.href} className={cn('flex flex-1 flex-col items-center justify-center gap-1 text-[10px]', pathname === item.href ? 'text-cinnabar' : 'text-ink-3')}>
+        {shortcuts.map((item) => (
+          <Link
+            key={item.href}
+            href={item.href as string}
+            className={cn('flex flex-1 flex-col items-center justify-center gap-1 text-[10px]', activeHref === item.href ? 'text-cinnabar' : 'text-ink-3')}
+          >
             <item.icon size={18} />
             {item.label}
           </Link>
@@ -561,20 +710,40 @@ function MobileNav() {
                 <X size={16} className="text-ink-3" />
               </button>
             </div>
-            <div className="grid grid-cols-3 gap-2">
-              {[...GROUPS[0].items, ...GROUPS[1].items, ...GROUPS[2].items, { href: '/settings', label: 'Settings', icon: Settings2 }].map(
-                (item) => (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    onClick={() => setMobileDrawer(false)}
-                    className="flex flex-col items-center gap-1.5 rounded-card border border-hairline bg-subtle px-2 py-3 text-[11px] text-ink-2"
-                  >
-                    <item.icon size={18} />
-                    {item.label}
-                  </Link>
-                ),
-              )}
+            <div className="grid max-h-[60vh] grid-cols-3 gap-2 overflow-y-auto">
+              {NAV_WINGS.map((wing) => (
+                <React.Fragment key={wing.id}>
+                  {wing.routes.map((route) =>
+                    route.drawerAction === 'bridge' ? (
+                      <button
+                        key={`${wing.id}-${route.en}`}
+                        onClick={() => {
+                          setMobileDrawer(false);
+                          openBridge('autonomous-bundle', 'Open the AI Bridge relay drawer');
+                        }}
+                        className="flex flex-col items-center gap-1.5 rounded-card border border-hairline bg-subtle px-2 py-3 text-[11px] text-ochre"
+                      >
+                        <Sparkles size={18} />
+                        {route.en}
+                      </button>
+                    ) : (
+                      <Link
+                        key={`${wing.id}-${route.path}`}
+                        href={route.path as string}
+                        onClick={() => setMobileDrawer(false)}
+                        title={`${wing.zh} · ${wing.en}`}
+                        className="flex flex-col items-center gap-1.5 rounded-card border border-hairline bg-subtle px-2 py-3 text-[11px] text-ink-2"
+                      >
+                        {(() => {
+                          const Icon = PATH_ICONS[route.path as string] ?? LayoutGrid;
+                          return <Icon size={18} />;
+                        })()}
+                        {route.en}
+                      </Link>
+                    ),
+                  )}
+                </React.Fragment>
+              ))}
             </div>
           </div>
         </div>
