@@ -1,13 +1,15 @@
 'use client';
 
 /**
- * Due reviews strip — hero due count, per-track breakdown chips and the
- * session CTA. When nothing is due it turns into a quiet jade card with the
- * next-up estimate from the earliest scheduled card.
+ * DueStrip — the per-track due breakdown + the nothing-due next-up estimate
+ * (v5.5). The hero card above carries the headline due count and the review
+ * CTA, so this strip keeps only what is NOT duplicated: the honest track
+ * chips (sibling-burying aware) and, when nothing is due, the earliest
+ * scheduled card's countdown. Purely live data.
  */
 import * as React from 'react';
 import Link from 'next/link';
-import { BookMarked, Clock3 } from 'lucide-react';
+import { Clock3 } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/lib/db/db';
 import { formatInterval } from '@/lib/fsrs/fsrs';
@@ -32,28 +34,11 @@ export function DueStrip({ due, byTrack }: { due: number; byTrack: Record<string
   if (due > 0) {
     return (
       <section
-        aria-label="Due reviews"
-        className="sheet-tactile rounded-card border border-hairline bg-surface p-6"
+        aria-label="Due reviews by track"
+        className="sheet rounded-card border border-hairline p-5"
       >
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0">
-            <div className="seal-label text-ink-3">Due reviews</div>
-            <div className="mt-1 flex items-baseline gap-3">
-              <span className="font-mono text-[28px] font-medium leading-none text-cinnabar tabular-nums">
-                {due}
-              </span>
-              <span className="text-sm text-ink-2">cards ready across tracks</span>
-            </div>
-          </div>
-          <Link
-            href="/review"
-            className="sheet-tactile inline-flex h-9 items-center justify-center gap-1.5 rounded-card border border-cinnabar bg-cinnabar px-3.5 text-sm font-medium text-white state-change hover:bg-cinnabar/90"
-          >
-            <BookMarked size={14} />
-            Start review session
-          </Link>
-        </div>
-        <div className="mt-4 flex flex-wrap gap-2 border-t border-hairline pt-4">
+        <div className="seal-label text-ink-3">Due by track</div>
+        <div className="mt-3 flex flex-wrap gap-2">
           {TRACKS.map((track: Track) => {
             const count = byTrack[track] ?? 0;
             return (
@@ -80,14 +65,12 @@ export function DueStrip({ due, byTrack }: { due: number; byTrack: Record<string
   return (
     <section
       aria-label="Nothing due"
-      className="rounded-card border border-jade/30 bg-jade-soft p-6"
+      className="rounded-card border border-jade/30 bg-jade-soft p-5"
     >
       <div className="flex items-start gap-3">
         <Clock3 size={16} className="mt-0.5 shrink-0 text-jade" />
         <div className="min-w-0">
-          <p className="text-sm font-semibold text-jade">
-            Nothing due — FSRS stability has your schedule covered
-          </p>
+          <p className="text-sm font-semibold text-jade">Nothing due — FSRS stability has your schedule covered</p>
           <p className="mt-1 font-mono text-[12px] text-ink-2">
             {nextUp === undefined
               ? '…'
@@ -95,6 +78,14 @@ export function DueStrip({ due, byTrack }: { due: number; byTrack: Record<string
                 ? `Next card due in ${nextUp.interval}`
                 : 'No cards scheduled yet — add words from the Reader or Dictionary'}
           </p>
+          {!nextUp ? (
+            <Link
+              href="/reader"
+              className="mt-1 inline-block text-[12px] font-medium text-jade underline underline-offset-2 state-change hover:text-ink"
+            >
+              Add words in the Reader
+            </Link>
+          ) : null}
         </div>
       </div>
     </section>

@@ -10,27 +10,23 @@ multi-variable effectiveness analytics engine — and a **Universal AI Bridge**
 that works with zero API keys (manual web-chat exchange), direct API/local LLM
 endpoints, and a hardened MCP server.
 
-**v4 — Intelligent Learning Environment & Adaptive AI Tutor:** a **Tutor**
-front door (`/tutor`) whose offline request interpreter reads every learner
-request first (17 intents, 10 teaching modes, 6 depths) and produces the right
-surface — an inline interactive answer, a targeted practice session, a lesson,
-or a resumable chapter of separate lessons; a **LessonV2 flexible-content
-system** (nested sections + 27 new allowlisted block kinds — synonym
-comparisons, separable-verb breakdowns, sentence trees, tone contours,
-multi-character stroke galleries, draggable ordering, tabbed explanations…);
-a **persistent curriculum hierarchy** (path → track → chapter → section →
-lesson) with typed lesson relationships and a compact AI curriculum index; an
-**interconnected knowledge base** (character/word/grammar inspectors over a
-knowledge graph, with practise-this deep links); **continuity** (structured
-completion summaries, itemized context packets with honest 'missing' markers);
-**targeted practice** (`/practice`: weak vocab, mistakes, tones, grammar,
-listening, reading, production, handwriting, mixed) independent of the
-curriculum path; and learner **tutor preferences** steering AI teaching
-behaviour. See `V4_ENGINEERING_REPORT.md` + `docs/V4_ARCHITECTURE.md`.
-
 **Data sovereignty: everything is local-first.** All learner data lives in the
 browser's IndexedDB (Dexie). Cloud sync (Supabase) is optional and not enabled
 by default. Zero telemetry.
+
+## v5 — Autonomous AI orchestration & Lesson Network (Dec 2026)
+
+`/learn` is now the **Lesson Explorer** — a live Lesson Network Graph (circular
+nodes with progress rings + typed directional edges), a Duolingo-style Branching
+Skill Tree, and an All-Lessons database ledger; generation lives in a compact
+side drawer. The **AI Copilot** lets one AI response autonomously execute
+multiple tasks and multiple lessons at once (create/link/organize lessons,
+update do-not-reteach exclusions, stage practice/exams/notes, set the next
+recommended lesson, or ask for more local context first) — with a checkbox on
+every action and 1-click undo for the whole bundle. Difficulty is per-lesson
+(AI-decided by default) and adapts exercises live inside the runner. AI chat
+profiles support lean continuation prompts and one-click cross-AI context
+transfer. See `V5_ENGINEERING_REPORT.md` + `reports/v5-ws*.md`.
 
 ## Quick start
 
@@ -52,7 +48,7 @@ an honest progress toast.
 | Layer | Where | What |
 | --- | --- | --- |
 | Domain contracts | `src/lib/domain/types.ts` | 11 dimensions, 6-state ladder, 4 FSRS tracks, event types, exam/textbook/OCR types |
-| Persistence | `src/lib/db/db.ts` | Dexie schema v8 (append-only event log `events`, `stagedChangesets`, `aiActions`, `examRuns`, `hskTracks`; v4 AI bridge + exams; v5 curriculum catalogue; v6 speaking; v7 knowledge layer; v8 curriculum nodes, lesson relations, knowledge edges, tutor plans, completion summaries, practice sessions) |
+| Persistence | `src/lib/db/db.ts` | Dexie schema v4 (append-only event log `events`, `stagedChangesets`, `aiActions`, `examRuns`, `hskTracks`) |
 | Learner model | `src/lib/learner/model.ts` | Only graded attempts advance state; imports/sightings cap at Encountered; audited manual overrides |
 | FSRS scheduling | `src/lib/fsrs/fsrs.ts` | ts-fsrs (FSRS-6), 4 schedulable tracks, **sibling burying** (max 1 track/item/day), evidence propagation |
 | Event sourcing | `src/lib/events/events.ts` | Immutable ULID events + deterministic `projectLearnerState` rebuild — conflict-free offline sync substrate |

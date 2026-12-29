@@ -1,28 +1,30 @@
 'use client';
 
 /**
- * Settings — "Settings, Providers & Data Sovereignty".
+ * Settings — “Settings, Providers & Data Sovereignty”.
  *
- * Six MUTUALLY EXCLUSIVE tabs (left vertical nav on desktop / wrapping chips
- * on mobile): Study · AI Providers · Speech & OCR · Data & Backup · Licenses ·
- * Diagnostics. Only the selected tab renders — no stacked panels.
+ * Seven MUTUALLY EXCLUSIVE tabs (left vertical nav on desktop / wrapping chips
+ * on mobile): Appearance 工坊 · Study · AI Providers · Speech & OCR · Data &
+ * Backup · Licenses · Diagnostics. Only the selected tab renders — no stacked
+ * panels.
  */
 import * as React from 'react';
-import { GraduationCap, Cpu, Mic, Database, Scale, Activity, Sparkles } from 'lucide-react';
+import { Palette, GraduationCap, Cpu, Mic, Database, Scale, Activity } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { HanziChrome } from '@/components/ui/HanziChrome';
+import { AppearanceTab } from '@/components/settings/AppearanceTab';
 import { StudyTab } from '@/components/settings/StudyTab';
-import TutorPrefsTab from '@/components/settings/TutorPrefsTab';
 import { AiProvidersTab } from '@/components/settings/AiProvidersTab';
 import { SpeechOcrTab } from '@/components/settings/SpeechOcrTab';
 import { DataBackupTab } from '@/components/settings/DataBackupTab';
 import { LicensesTab } from '@/components/settings/LicensesTab';
 import { DiagnosticsTab } from '@/components/settings/DiagnosticsTab';
 
-type TabId = 'study' | 'tutor' | 'providers' | 'speech' | 'data' | 'licenses' | 'diagnostics';
+type TabId = 'appearance' | 'study' | 'providers' | 'speech' | 'data' | 'licenses' | 'diagnostics';
 
 const TABS: { id: TabId; label: string; icon: React.ComponentType<{ size?: number | string; className?: string }> }[] = [
+  { id: 'appearance', label: 'Appearance 工坊', icon: Palette },
   { id: 'study', label: 'Study', icon: GraduationCap },
-  { id: 'tutor', label: 'AI Tutor', icon: Sparkles },
   { id: 'providers', label: 'AI Providers', icon: Cpu },
   { id: 'speech', label: 'Speech & OCR', icon: Mic },
   { id: 'data', label: 'Data & Backup', icon: Database },
@@ -35,17 +37,28 @@ export default function SettingsPage() {
 
   return (
     <div className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-      {/* Architectural header */}
+      {/* Architectural header — v5.5 bilingual page title lockup, 工坊 /
+          Workshop · Settings */}
       <header className="flex flex-col gap-2 border-b border-hairline pb-5">
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-[24px] font-semibold leading-tight text-ink">Settings, Providers &amp; Data Sovereignty</h1>
-          <span className="rounded-chip border border-jade/40 bg-jade-soft px-1.5 py-0.5 font-mono text-[10px] text-jade">
+        <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2">
+          <div>
+            <div
+              className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em]"
+              style={{ color: 'var(--accent-gold)' }}
+            >
+              Workshop · 工坊
+            </div>
+            <div className="mt-2">
+              <HanziChrome hanzi="工坊" en="Workshop · Settings" size={26} />
+            </div>
+          </div>
+          <span className="shrink-0 rounded-chip border border-jade/40 bg-jade-soft px-1.5 py-0.5 font-mono text-[10px] text-jade">
             Zero Telemetry · Local-First
           </span>
         </div>
         <p className="max-w-2xl text-sm leading-relaxed text-ink-2">
-          Local-first storage, server-side AI adapter limits, speech and OCR capability reporting, full archive
-          portability, and open dataset licensing.
+          Design chrome preferences (skin, navigation, pinyin, theme), local-first storage, server-side AI adapter
+          limits, speech and OCR capability reporting, full archive portability, and open dataset licensing.
         </p>
       </header>
 
@@ -80,8 +93,8 @@ export default function SettingsPage() {
 
         {/* Active tab content — strictly one at a time */}
         <div className="min-w-0">
+          {tab === 'appearance' ? <AppearanceTab /> : null}
           {tab === 'study' ? <StudyTab /> : null}
-          {tab === 'tutor' ? <TutorPrefsTab /> : null}
           {tab === 'providers' ? <AiProvidersTab /> : null}
           {tab === 'speech' ? <SpeechOcrTab /> : null}
           {tab === 'data' ? <DataBackupTab /> : null}

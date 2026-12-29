@@ -14,9 +14,10 @@ import { db } from '../db/db';
 import { recordAudit } from '../audit/audit';
 import { extractJsonFromText } from '../lessons/schema';
 import { saveLessonArtifact } from '../lessons/save';
-import { parseTaskArtifact, compileBridgePrompt, diffForTask, fingerprintArtifact, applyTutorPlanChangeset } from './tasks';
+import { parseTaskArtifact, compileBridgePrompt, diffForTask, fingerprintArtifact } from './tasks';
+import { applyAutonomousBundle } from './bundle';
 import type { AiTaskType, AiTransport, StagedChangeset, AiActionBatch, TaskRequest, UndoOp } from './types';
-import type { ExamRunRow, SpeakingExerciseRow } from '../domain/types';
+import type { ExamRunRow, SpeakingExerciseRow, CurriculumNodeRow } from '../domain/types';
 
 // ---------------------------------------------------------------------------
 // Mode A — manual web-chat exchange (zero API keys)
@@ -144,6 +145,8 @@ export async function rejectChangeset(id: string): Promise<void> {
  *  - notes-organize: swap db.meta 'noteGroups' + ADDITIVE markdown appends to
  *    note bodies (inverse: restore meta + restore each prior note row)
  *  - note-lesson: put a NEW db.lessons row (inverse: delete that row)
+ *  - autonomous-bundle: multi-lesson networks — see lib/aibridge/bundle.ts
+ *    (applyAutonomousBundle handles the selective per-action application)
  */
 export async function applyChangeset(id: string): Promise<{ ok: boolean; batchId?: string; error?: string }> {
   const cs = await db.stagedChangesets.get(id);
@@ -298,13 +301,13 @@ export async function applyChangeset(id: string): Promise<{ ok: boolean; batchId
       undoOps.push({ op: 'delete-row', table: 'lessons', id: saved.id });
       break;
     }
-    case 'tutor-plan': {
-      // self-contained apply: applyTutorPlan persists the TutorPlanRow, writes
-      // its own undoable AiActionBatch, audits, and marks this changeset
-      // applied — nothing left for the generic tail to do
-      const out = await applyTutorPlanChangeset(id);
-      if (!out.ok) return { ok: false, error: out.error };
-      return { ok: true, batchId: out.batchId };
+    case 'autonomous-bundle': {
+      // v5 Workstream 2: multi-lesson autonomous network bundles. Generic
+      // paths (old drawer / MCP staged apply) run with the default all-checked
+      // selection; the AI Copilot Drawer calls applyAutonomousBundle directly
+      // with the user's checkbox selection.
+      const res = await applyAutonomousBundle(id);
+      return res.ok ? { ok: true, batchId: res.batchId } : { ok: false, error: res.error };
     }
   }
 
@@ -341,7 +344,14 @@ export async function listAppliedBatches(limit = 50): Promise<AiActionBatch[]> {
 }
 
 export async function undoBatch(batchId: string): Promise<{ ok: boolean; error?: string }> {
-  const batch = await db.aiActions.get(batchId);
+  let batch = await db.aiActions.get(batchId);
+  if (!batch) {
+    // v5 (WS-2): applyAutonomousBundle returns the mutationBatchId — when an
+    // id of that kind is passed, resolve it to its ledger row (backward
+    // compatible with the original aiActions.id convention).
+    const rows = await db.aiActions.toArray();
+    batch = rows.find((r) => r.mutationBatchId === batchId);
+  }
   if (!batch) return { ok: false, error: 'batch_not_found' };
   if (batch.undone) return { ok: false, error: 'already_undone' };
   for (const op of batch.undoOps) {
@@ -350,7 +360,10 @@ export async function undoBatch(batchId: string): Promise<{ ok: boolean; error?:
       else if (op.table === 'examRuns') await db.examRuns.delete(op.id);
       else if (op.table === 'extractions') await db.extractions.delete(op.id);
       else if (op.table === 'speakingExercises') await db.speakingExercises.delete(op.id);
-      else if (op.table === 'tutorPlans') await db.tutorPlans.delete(op.id);
+      else if (op.table === 'lessonRelations') await db.lessonRelations.delete(op.id);
+      else if (op.table === 'curriculumNodes') await db.curriculumNodes.delete(op.id);
+      else if (op.table === 'notes') await db.notes.delete(op.id);
+      else if (op.table === 'vocabGroups') await db.vocabGroups.delete(op.id);
     } else if (op.op === 'restore-meta') {
       if (op.before === null || op.before === undefined) {
         await db.meta.delete(op.key);
@@ -360,14 +373,34 @@ export async function undoBatch(batchId: string): Promise<{ ok: boolean; error?:
     } else if (op.op === 'restore-note') {
       // notes-organize inverse: the exact prior note row (body + updatedAt restored)
       await db.notes.put(op.before);
+    } else if (op.op === 'restore-exclusions') {
+      // autonomous-bundle inverse: the exact prior exclusion config row
+      const before = op.before as { enabled?: boolean; autoIncludeMastered?: boolean; items?: unknown[] } | null;
+      if (!before) {
+        await db.exclusionConfig.delete('do-not-reteach');
+      } else {
+        await db.exclusionConfig.put({
+          key: 'do-not-reteach',
+          enabled: before.enabled ?? true,
+          autoIncludeMastered: before.autoIncludeMastered ?? true,
+          items: (before.items ?? []) as never,
+        });
+      }
+    } else if (op.op === 'restore-curriculum-node') {
+      // autonomous-bundle inverse: restore the prior node row (or delete when new)
+      if (op.before === null || op.before === undefined) {
+        await db.curriculumNodes.delete(op.id);
+      } else {
+        await db.curriculumNodes.put(op.before as CurriculumNodeRow);
+      }
     }
   }
-  await db.aiActions.update(batchId, { undone: true });
+  await db.aiActions.update(batch.id, { undone: true });
   await recordAudit({
     actor: 'user',
     category: 'lesson',
     action: 'ai-batch-undone',
-    subject: batchId,
+    subject: batch.id,
     detail: `Rolled back AI batch — ${batch.summary} (prior state restored, FSRS history untouched)`,
   });
   return { ok: true };

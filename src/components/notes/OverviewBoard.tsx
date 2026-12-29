@@ -3,12 +3,14 @@
 /**
  * OverviewBoard — the default "All" tab of the /notes Master Notes Board: one
  * scannable workspace. Sections/notebooks with live item counts + color
- * accents, recent notes, vocab-group summaries, the AI organize action, and
- * quick jumps into the other tabs (including the ingestion workspace).
+ * accents, recent notes, vocab-group summaries, the ONE quiet AI action
+ * (整理 · Organize — v5.5 Quiet AI purge: no per-row AI buttons anywhere;
+ * the whole-panel notes AI drawer opens only from this single quiet link),
+ * and quick jumps into the other tabs (including the ingestion workspace).
  */
 import * as React from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { FilePlus2, FolderPlus, NotebookText, Sparkles, Upload } from 'lucide-react';
+import { FilePlus2, FolderPlus, NotebookText, Upload } from 'lucide-react';
 import { db } from '@/lib/db/db';
 import { Button } from '@/components/ui/button';
 import { SectionLabel } from '@/components/ui/controls';
@@ -81,9 +83,20 @@ export function OverviewBoard({
         <Button variant="outline" size="sm" onClick={onGoSources}>
           <Upload size={13} /> Import doc / textbook
         </Button>
-        <Button variant="subtle" size="sm" onClick={onOrganize} title="AI: organize unorganized items into groups + enrich notes (Mode A)">
-          <Sparkles size={13} className="text-ochre" /> AI: Organize My Notes &amp; Groups
-        </Button>
+        {/* v5.5 Quiet AI — the ONE quiet entry into the whole-panel notes AI
+            drawer (Mode A exchange): a text-weight link, never a filled button */}
+        <button
+          type="button"
+          onClick={onOrganize}
+          className="state-change ml-auto self-center text-[12.5px] font-medium underline-offset-4 hover:underline"
+          style={{ color: 'var(--accent-plum)' }}
+          title="整理 — open the notes AI drawer: organize unorganized items into groups + enrich notes (manual exchange)"
+          aria-label="Organize my notes and groups with AI"
+        >
+          <span className="font-hanzi text-[13.5px] font-semibold">整理</span>
+          <span aria-hidden="true" className="mx-1.5 opacity-60">·</span>
+          Organize with AI
+        </button>
       </div>
 
       {/* sections grid */}

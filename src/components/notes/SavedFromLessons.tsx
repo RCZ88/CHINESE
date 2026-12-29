@@ -6,9 +6,9 @@
  * Two real backlink surfaces:
  *  1. vocab-group items saved via SaveToNotesPopover with a sourceLessonId —
  *     grouped by lesson, each linking to /learn/<id> (the lesson runner).
- *  2. AI lessons generated from a group/note through the notes AI panel —
- *     the origin meta (`noteLesson:group:<id>` / `noteLesson:note:<id>`)
- *     written at import time links them back.
+ *  2. lessons generated from a group/note through the AI Copilot / AI Bridge
+ *     exchange — the origin meta (`noteLesson:group:<id>` /
+ *     `noteLesson:note:<id>`) written at import time links them back.
  */
 import * as React from 'react';
 import Link from 'next/link';
@@ -82,8 +82,8 @@ export function SavedFromLessons({ query }: { query: string }) {
         <EmptyStateCard title="Nothing saved from a lesson yet">
           <p>
             Lesson surfaces carry a <strong>Save to Notes</strong> pin (SaveToNotesPopover) — saving a word, structure or
-            example from a lesson stores it here with a backlink to that lesson. Generating an AI lesson from a group or
-            note also files the result here.
+            example from a lesson stores it here with a backlink to that lesson. Lessons generated from your notes
+            material through the AI Copilot / AI Bridge also file the result here.
           </p>
         </EmptyStateCard>
       ) : (

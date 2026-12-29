@@ -20,9 +20,18 @@
  * top-1 / top-5 accuracy from collected examples (clearly separated from the
  * synthetic self-check).
  *
+ * v5.5 quantitative scoring ledger: the moment an attempt FINISHES (a
+ * candidate is selected from the strip, or a typed lookup confirms the
+ * drawing), the drawn strokes are scored against the selected character's
+ * canonical MMAH medians (src/lib/hw/scoring.ts) and ONE HwAttemptRow lands
+ * in db.hwAttempts (mode 'free'). Exactly one row per drawing — re-selecting
+ * for the same strokes never double-writes (reference-token guard). Rows are
+ * never written for empty/cancelled attempts (<1 stroke).
+ *
  * Keyboard: Z undo · X clear · ←/→ cycle candidates · Enter select.
  */
 import * as React from 'react';
+import { ulid } from 'ulid';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { HwCandidate } from '@/lib/hw-recognizer';
 import { cleanStroke, isTinyStroke, type RawPoint } from '@/lib/hw/hw-input';
@@ -34,6 +43,7 @@ import {
   type RecognizerStatus,
 } from './templates';
 import { db } from '@/lib/db/db';
+import { scoreAttempt } from '@/lib/hw/scoring';
 import { addWordToReview } from '@/lib/fsrs/fsrs';
 import { Button } from '@/components/ui/button';
 import { Toggle } from '@/components/ui/controls';
@@ -105,6 +115,9 @@ export function FreeDrawStudio({
   const [status, setStatus] = React.useState<RecognizerStatus>(() => recognizerStatus());
   const { graphic: outlineGraphic } = useCharGraphic(selectedChar);
   const seqRef = React.useRef(0);
+  // v5.5: the drawing (array reference) that already produced an HwAttemptRow —
+  // undo/new-stroke/clear create a fresh reference, so the guard resets itself.
+  const scoredDrawingRef = React.useRef<RawPoint[][] | null>(null);
 
   // local-only recognition ledger count (never uploaded — see HwCorrectionRow)
   const ledgerRows = useLiveQuery(() => db.hwCorrections.count(), [], 0);
@@ -198,14 +211,55 @@ export function FreeDrawStudio({
     [candidates, strokes, status.activeProvider],
   );
 
+  /**
+   * v5.5 scoring ledger: score the finished attempt against the selected
+   * character's canonical medians and persist ONE HwAttemptRow (mode 'free').
+   * Local-only, same privacy policy as the recognition ledger — failures are
+   * swallowed on purpose (the recognition flow above already succeeded).
+   */
+  const recordHwAttempt = React.useCallback(
+    async (char: string) => {
+      if (strokes.length < 1) return; // cancelled/empty attempts are never scored
+      if (scoredDrawingRef.current === strokes) return; // this drawing already scored
+      scoredDrawingRef.current = strokes;
+      try {
+        const graphic = await db.charGraphics.get(char);
+        if (!graphic?.md?.length) return; // no canonical geometry → cannot score honestly
+        const durationMs = drawingDurationMs(strokes) ?? 0;
+        const scores = scoreAttempt({
+          char,
+          drawn: strokes,
+          canonical: { medians: graphic.md, strokes: graphic.st?.length || graphic.md.length },
+          durationMs,
+          mode: 'free',
+        });
+        await db.hwAttempts.add({
+          id: ulid(),
+          char,
+          timestamp: Date.now(),
+          accuracyScore: scores.accuracyScore,
+          orderScore: scores.orderScore,
+          shapeScore: scores.shapeScore,
+          durationMs,
+          mode: 'free',
+          strokes: strokes.length,
+        });
+      } catch {
+        /* local scoring ledger only — never surface, never upload */
+      }
+    },
+    [strokes],
+  );
+
   const selectAt = React.useCallback(
     (i: number) => {
       const c = candidates[i];
       if (!c) return;
       onSelectChar(c.char);
       void recordSelection(c.char, i + 1);
+      void recordHwAttempt(c.char);
     },
-    [candidates, onSelectChar, recordSelection],
+    [candidates, onSelectChar, recordSelection, recordHwAttempt],
   );
 
   /** Manually typed lookup: open the detail plate AND log the acceptance
@@ -218,8 +272,9 @@ export function FreeDrawStudio({
     if (strokes.length) {
       const idx = candidates.findIndex((c) => c.char === ch);
       void recordSelection(ch, idx >= 0 ? idx + 1 : 0);
+      void recordHwAttempt(ch);
     }
-  }, [typedText, candidates, strokes.length, onSelectChar, recordSelection]);
+  }, [typedText, candidates, strokes.length, onSelectChar, recordSelection, recordHwAttempt]);
 
   const retryRecognizer = React.useCallback(() => {
     const providerRestart = import('@/lib/hw/wasm-provider').then((m) => m.getWasmProvider().dispose());

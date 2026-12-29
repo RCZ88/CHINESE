@@ -6,6 +6,10 @@
  * metadata rows (radical / decomposition / stroke count / Jun Da rank),
  * first dictionary sense (pinyin mono + SpeakerButton), Tatoeba examples
  * (up to 3, zh + en) and per-track "add to review" buttons.
+ *
+ * v5.5: mounts HwScorePanel — the quantitative per-attempt score breakdown +
+ * last-5 sparkline for THIS character (reads the db.hwAttempts ledger written
+ * by the free-draw studio and the guided quiz — real evidence only).
  */
 import * as React from 'react';
 import { lookupWord, lookupCharMeta, getExamples } from '@/lib/dictionary/dictionary';
@@ -22,6 +26,7 @@ import { SectionLabel } from '@/components/ui/controls';
 import { KeycapHint, Toast } from '@/components/hwshared/bits';
 import { useCharGraphic } from '@/components/hwshared/CharSvg';
 import { StrokeRevealPlate } from './StrokeRevealPlate';
+import { HwScorePanel } from './HwScorePanel';
 
 export function CharDetailPanel({
   char,
@@ -147,6 +152,9 @@ export function CharDetailPanel({
           </dl>
         </div>
       </div>
+
+      {/* v5.5: quantitative score ledger — latest breakdown + last-5 sparkline */}
+      <HwScorePanel char={char} />
 
       {/* first dictionary sense */}
       {reading ? (

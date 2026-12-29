@@ -19,12 +19,21 @@
  * the LessonFocusProvider that links the formula stage tiles with every
  * color-coded span in the examples/dialogue below (hover / tap both ways).
  * Lessons without authored spans use the deterministic fallbackSpans map.
+ *
+ * WS5 (difficulty moves into the lesson): an inline difficulty segmented
+ * control under the masthead switches the tier LIVE — LessonDifficultyProvider
+ * feeds every block (exercises re-scaffold instantly, pure client state,
+ * offline-safe) and the choice persists via setLessonDifficulty (Dexie write
+ * + audit). "Ask AI to re-adapt" opens the global AI bridge drawer with a
+ * pre-filled companion-variant request (and copies it to the clipboard).
+ * ?resume=1 scrolls to the first incomplete interactive block with a flash
+ * ring.
  */
 import * as React from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ChevronLeft, ChevronRight, ClipboardCopy, ArrowLeft, TriangleAlert, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ClipboardCopy, ArrowLeft, Sparkles, TriangleAlert, X } from 'lucide-react';
 import { ulid } from 'ulid';
 import { db } from '@/lib/db/db';
 import { lessonSchema, type Lesson, type LessonBlockType, type SlotRole, type Exercise } from '@/lib/lessons/schema';
@@ -34,18 +43,31 @@ import { buildSimplificationMap } from '@/lib/dictionary/dictionary';
 import { recordSighting } from '@/lib/learner/model';
 import { logEvents } from '@/lib/events/events';
 import { buildHandoffFromState } from '@/lib/ai/handoff';
+import {
+  buildReAdaptPrompt,
+  effectiveDifficulty,
+  LessonDifficultyProvider,
+  setLessonDifficulty,
+  type LessonDifficultyValue,
+} from '@/lib/lessons/difficulty';
 import { Button } from '@/components/ui/button';
 import { SealBadge } from '@/components/ui/SealBadge';
 import { EmptyStateCard } from '@/components/ui/StateCards';
+import { Segmented } from '@/components/ui/controls';
 import { KeycapHints, StatChip, ToastProvider, copyText, useToast } from '@/components/learn/toast';
+import { useAIBridgeAction } from '@/components/shell/AppShell';
 import { BlockCard } from '@/components/learn/blocks/BlockRenderer';
-import { SectionRenderer } from '@/components/learn/sections/SectionRenderer';
-import { isV2Lesson } from '@/lib/lessons/v2/schema';
-import type { KnowledgeEntityRef } from '@/lib/domain/types';
 import { LessonFocusProvider } from '@/components/learn/blocks/LessonFocus';
 import { LessonHero } from '@/components/learn/blocks/LessonHero';
 import type { GradeResult } from '@/lib/lessons/grading';
-import type { AttemptRow, LessonProgressRow, LessonRow } from '@/lib/domain/types';
+import {
+  LESSON_DIFFICULTIES,
+  LESSON_DIFFICULTY_LABELS,
+  type AttemptRow,
+  type LessonDifficulty,
+  type LessonProgressRow,
+  type LessonRow,
+} from '@/lib/domain/types';
 
 function promptOfExercise(ex: Exercise): string {
   switch (ex.kind) {
@@ -142,6 +164,84 @@ function LessonRunner() {
   const [activeRole, setActiveRole] = React.useState<SlotRole | null>(null);
   const focusValue = React.useMemo(() => ({ activeRole, setActiveRole }), [activeRole]);
 
+  // ---------------------------------------------- WS5 per-lesson difficulty (live)
+  // aiTier — the tier the lesson was DESIGNED at, DERIVED from the row
+  // (legacy rows backfill to 'standard' chosen by the AI). It keeps powering
+  // the "AI chose <tier>" badge + the re-adaptation prompt even after the user
+  // switches tiers live. difficulty — the tier blocks render at RIGHT NOW:
+  // the designed tier until the user overrides it (derived state, no effect —
+  // the override wins from the moment it exists).
+  const [difficultyOverride, setDifficultyOverride] = React.useState<LessonDifficulty | null>(null);
+  const [difficultySourceOverride, setDifficultySourceOverride] = React.useState<'ai' | 'user' | null>(null);
+  const aiTier = effectiveDifficulty(lesson);
+  const difficulty = difficultyOverride ?? aiTier;
+  const difficultySource = difficultySourceOverride ?? (lesson?.difficultySource === 'user' ? 'user' : 'ai');
+  const { openBridge } = useAIBridgeAction();
+
+  const changeDifficulty = React.useCallback(
+    async (tier: LessonDifficulty) => {
+      if (!lesson || tier === difficulty) return;
+      // instant client-side adaptation FIRST (zero latency, offline-safe) —
+      // the persistence write below just makes the choice durable
+      setDifficultyOverride(tier);
+      setDifficultySourceOverride('user');
+      try {
+        const changed = await setLessonDifficulty(lesson.id, tier, 'user');
+        toast(
+          changed
+            ? `Difficulty set to ${LESSON_DIFFICULTY_LABELS[tier]} — exercises re-adapted instantly.`
+            : `Lesson row missing — ${LESSON_DIFFICULTY_LABELS[tier]} applies to this session only.`,
+          changed ? 'jade' : 'cinnabar',
+        );
+      } catch (err) {
+        toast(
+          `Difficulty shown at ${LESSON_DIFFICULTY_LABELS[tier]} for this session — the save failed (${err instanceof Error ? err.message : String(err)}).`,
+          'cinnabar',
+        );
+      }
+    },
+    [lesson, difficulty, toast],
+  );
+
+  async function askAiReAdapt() {
+    if (!lesson) return;
+    // belt and braces: open the global AI bridge drawer with the pre-filled
+    // re-adaptation request AND copy the prompt to the clipboard
+    const prompt = buildReAdaptPrompt(aiTier, difficulty, lesson.title);
+    let ok = false;
+    try {
+      ok = await copyText(prompt);
+    } catch {
+      ok = false;
+    }
+    try {
+      openBridge('autonomous-bundle', 'Re-adapt lesson difficulty', {
+        lessonTitle: lesson.title,
+        currentTier: aiTier,
+        targetTier: difficulty,
+        request: prompt,
+      });
+    } catch {
+      // drawer unavailable (rendered outside the AppShell) — clipboard copy stands
+    }
+    toast(
+      ok
+        ? 'Re-adaptation prompt copied — paste into your AI chat or use the drawer.'
+        : 'Clipboard blocked — open the AI drawer for the re-adaptation request.',
+      ok ? 'jade' : 'cinnabar',
+    );
+  }
+
+  const difficultyValue = React.useMemo<LessonDifficultyValue>(
+    () => ({
+      difficulty,
+      setDifficulty: (tier) => void changeDifficulty(tier),
+      // feeds the foundational/standard cloze word-bank distractors
+      targetVocab: typed?.targetVocab ?? lesson?.targetVocab,
+    }),
+    [difficulty, changeDifficulty, typed, lesson],
+  );
+
   // simplification map for the grading engine (loaded once)
   const [simplify, setSimplify] = React.useState<((s: string) => string) | undefined>();
   React.useEffect(() => {
@@ -203,6 +303,43 @@ function LessonRunner() {
     const el = cardRefs.current[idx];
     el?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
   }, [idx, status]);
+
+  // WS5 — ?resume=1: scroll to the first incomplete interactive block (the
+  // runner already restores `idx` from lastBlockId; this deep-links past the
+  // completed reading blocks). Runs once, after progress has loaded; falls
+  // back to any incomplete block → lastBlockId → the final block. The flash
+  // ring uses the Web Animations API (no className mutation — React keeps
+  // owning the class attribute, `focal-frame` on the current block stays safe).
+  const resumeHandled = React.useRef(false);
+  React.useEffect(() => {
+    if (status !== 'ready' || resumeHandled.current || progress === undefined || blocks.length === 0) return;
+    resumeHandled.current = true;
+    if (new URLSearchParams(window.location.search).get('resume') !== '1') return;
+    const target =
+      blocks.find((b) => b.type === 'exercise' && !completedIds.has(b.id)) ??
+      blocks.find((b) => !completedIds.has(b.id)) ??
+      blocks.find((b) => b.id === progress?.lastBlockId) ??
+      blocks[blocks.length - 1];
+    const t = window.setTimeout(() => {
+      const el = target ? document.getElementById(`block-${target.id}`) : null;
+      if (!el) return;
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      el.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
+      try {
+        // subtle jade flash ring — fades out on its own, zero layout impact
+        el.animate?.(
+          [
+            { outline: '2px solid #1f6454', outlineOffset: '2px' },
+            { outline: '2px solid rgba(31, 100, 84, 0)', outlineOffset: '2px' },
+          ],
+          { duration: reduced ? 0 : 1600, easing: 'ease-out' },
+        );
+      } catch {
+        // WAAPI unavailable — the scroll alone is the resume affordance
+      }
+    }, 150);
+    return () => window.clearTimeout(t);
+  }, [status, progress, blocks, completedIds]);
 
   async function goto(next: number) {
     if (!lesson) return;
@@ -494,6 +631,41 @@ function LessonRunner() {
           </p>
         ) : null}
 
+        {/* WS5 — inline difficulty control: per-lesson tier, live adaptation.
+            * The badge names the tier the AI originally designed (legacy rows:
+            * 'standard' chosen by the AI); the user's live pick persists via
+            * setLessonDifficulty and every block re-scaffolds immediately. */}
+        <section
+          aria-label="Lesson difficulty"
+          className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-card border border-hairline bg-surface p-3"
+        >
+          <span className="micro-label shrink-0 text-ink-3">难度 · difficulty</span>
+          <Segmented
+            value={difficulty}
+            onChange={(tier) => void changeDifficulty(tier)}
+            size="sm"
+            options={LESSON_DIFFICULTIES.map((tier) => ({
+              value: tier,
+              label: LESSON_DIFFICULTY_LABELS[tier],
+              title: `Switch the live scaffolding to ${LESSON_DIFFICULTY_LABELS[tier]}`,
+            }))}
+          />
+          <SealBadge tone={difficultySource === 'ai' ? 'ochre' : 'jade'} mono title="Who picked this difficulty tier">
+            {difficultySource === 'ai'
+              ? `AI chose ${LESSON_DIFFICULTY_LABELS[aiTier]}`
+              : `your choice${difficulty !== aiTier ? ` · AI designed ${LESSON_DIFFICULTY_LABELS[aiTier]}` : ''}`}
+          </SealBadge>
+          <Button
+            variant="ghost"
+            size="xs"
+            className="ml-auto"
+            onClick={() => void askAiReAdapt()}
+            title="Generate a companion variant of this lesson at the selected tier — opens the AI bridge drawer and copies the prompt"
+          >
+            <Sparkles size={12} /> Ask AI to re-adapt
+          </Button>
+        </section>
+
         <div className="mt-3 flex items-center gap-2">
           <div className="h-1 flex-1 overflow-hidden rounded-chip bg-subtle" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Lesson progress">
             <div className="h-full bg-jade" style={{ width: `${pct}%` }} />
@@ -533,59 +705,37 @@ function LessonRunner() {
           </section>
         ) : null}
 
-        {/* block stream — V2 lessons render their section tree through the
-            SectionRenderer (V1 kinds still route to the existing registry);
-            V1 lessons keep the original flat BlockCard stream untouched. */}
-        <main className="mt-4 space-y-4">
-          {isV2Lesson(lesson) && lesson.sections ? (
-            <SectionRenderer
-              sections={lesson.sections as never}
+        {/* block stream — LessonDifficultyProvider feeds the live tier to
+            every block; the value carries the lesson vocab for word banks */}
+        <LessonDifficultyProvider value={difficultyValue}>
+          <main className="mt-4 space-y-4">
+          {blocks.map((block, i) => (
+            <BlockCard
+              key={block.id}
+              block={block}
+              index={i}
+              total={blocks.length}
+              completed={completedIds.has(block.id)}
+              current={i === idx}
               simplify={simplify}
-              sourceLessonId={lesson.id}
+              storedResult={
+                block.type === 'exercise' && progress?.exerciseResults
+                  ? progress.exerciseResults[block.exercise.id]
+                  : undefined
+              }
               onExerciseResult={onExerciseResult}
-              completed={progress?.completed ?? firedCompletion}
+              onCompleteLesson={
+                i === idx && currentIsRecap && !progress?.completed ? () => void completeLesson() : undefined
+              }
               fallback={fallbackMap}
-              onOpenEntity={(ref: KnowledgeEntityRef) => {
-                // stable deep links — the dictionary hosts word/char/grammar
-                // inspectors; lessons open in the runner
-                const t = ref.type;
-                if (t === 'word' || t === 'character') {
-                  window.open(`/dictionary?word=${encodeURIComponent(ref.key)}`, '_self');
-                } else if (t === 'grammar') {
-                  window.open(`/dictionary?grammar=${encodeURIComponent(ref.key)}`, '_self');
-                } else if (t === 'lesson') {
-                  window.open(`/learn/${encodeURIComponent(ref.key)}`, '_self');
-                }
+              sourceLessonId={lesson.id}
+              setRef={(el) => {
+                cardRefs.current[i] = el;
               }}
             />
-          ) : (
-            blocks.map((block, i) => (
-              <BlockCard
-                key={block.id}
-                block={block}
-                index={i}
-                total={blocks.length}
-                completed={completedIds.has(block.id)}
-                current={i === idx}
-                simplify={simplify}
-                storedResult={
-                  block.type === 'exercise' && progress?.exerciseResults
-                    ? progress.exerciseResults[block.exercise.id]
-                    : undefined
-                }
-                onExerciseResult={onExerciseResult}
-                onCompleteLesson={
-                  i === idx && currentIsRecap && !progress?.completed ? () => void completeLesson() : undefined
-                }
-                fallback={fallbackMap}
-                sourceLessonId={lesson.id}
-                setRef={(el) => {
-                  cardRefs.current[i] = el;
-                }}
-              />
-            ))
-          )}
-        </main>
+          ))}
+          </main>
+        </LessonDifficultyProvider>
       </LessonFocusProvider>
 
       {/* completion summary */}

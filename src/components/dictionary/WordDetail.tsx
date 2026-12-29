@@ -25,13 +25,10 @@ export function WordDetail({
   word,
   onOpenWord,
   onOpenChar,
-  autoDeepDive,
 }: {
   word: string;
   onOpenWord: (word: string) => void;
   onOpenChar: (char: string) => void;
-  /** open the AI Deep Dive exchange immediately (results-list AI button) */
-  autoDeepDive?: boolean;
 }) {
   const chars = [...word];
   const [selected, setSelected] = React.useState(0);
@@ -122,10 +119,8 @@ export function WordDetail({
         </div>
       </div>
 
-      {/* WS4: AI Deep Dive — persisted word enrichment for this entry */}
-      <div className="border-t border-hairline pt-4">
-        <AiDeepDive targetType="word" targetKey={word} autoOpen={autoDeepDive} />
-      </div>
+      {/* v5.5 quiet deep-dive (深究) — persisted word enrichment for this entry */}
+      <AiDeepDive targetType="word" targetKey={word} />
     </div>
   );
 }

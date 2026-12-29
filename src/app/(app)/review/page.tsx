@@ -16,6 +16,7 @@ import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Rating, type Grade } from 'ts-fsrs';
+import { HanziChrome } from '@/components/ui/HanziChrome';
 import { dueByTrack, dueCards, dueCount, rateCard } from '@/lib/fsrs/fsrs';
 import type { DueCard } from '@/lib/fsrs/fsrs';
 import { useSettings } from '@/lib/settings/store';
@@ -75,27 +76,6 @@ const initialAnswer = (): Answer => ({
   response: '',
   expected: '',
 });
-
-/** What the fixed bottom dock must render (UI/UX audit §4 HIGH — no dead end). */
-export type ReviewDockAction = 'submit' | 'rate' | 'recovery';
-
-/**
- * Dock gating for every review card state:
- *  - 'error'    → recovery actions (Retry exercise / Skip this card) — a failed
- *    exercise build must never leave a lone disabled Submit in the dock;
- *    the promised continuation ("rate the card below") has to exist.
- *  - 'rate'     → FSRS RatingBar (only after an answer was submitted).
- *  - 'submit'   → the answer draft row (Submit stays gated by canSubmit while
- *    the exercise is still building or the draft is empty).
- */
-export function reviewDockAction(
-  exStatus: 'loading' | 'error' | 'ready',
-  submitted: boolean,
-): ReviewDockAction {
-  if (exStatus === 'error') return 'recovery';
-  if (submitted) return 'rate';
-  return 'submit';
-}
 
 export default function ReviewPage() {
   const router = useRouter();
@@ -381,6 +361,22 @@ export default function ReviewPage() {
   if (phase === 'intro') {
     return (
       <div className="h-full overflow-y-auto">
+        {/* v5.5 bilingual page title lockup — 温故 / Spaced Repetition (FSRS).
+            The intro is the workspace front door; once a session starts the
+            progress header + rating dock own the screen (unchanged). */}
+        <header className="mx-auto w-full max-w-[720px] px-4 pt-8 sm:px-6">
+          <div className="border-b border-hairline pb-5">
+            <div
+              className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em]"
+              style={{ color: 'var(--accent-gold)' }}
+            >
+              Spaced Repetition · 温故
+            </div>
+            <div className="mt-2">
+              <HanziChrome hanzi="温故" en="Spaced Repetition (FSRS)" size={26} />
+            </div>
+          </div>
+        </header>
         {startError && (
           <div className="mx-auto w-full max-w-[720px] px-4 pt-8 sm:px-6">
             <div className="rounded-card border border-cinnabar/40 bg-cinnabar-soft p-3" role="alert">
@@ -543,42 +539,19 @@ export default function ReviewPage() {
       )}
 
       {/* Fixed bottom dock — rating bar always fits the viewport (sticky
-          bottom-0 keeps it pinned even if the outer pane scrolls). In the
-          error state the dock carries the recovery pair itself so the
-          continuation is reachable even when the error card is scrolled away. */}
+          bottom-0 keeps it pinned even if the outer pane scrolls) */}
       <div className="sticky bottom-0 shrink-0 border-t border-hairline bg-surface px-4 py-3 sm:px-6">
         <div className="mx-auto w-full max-w-[720px]">
-          {(() => {
-            const dock = reviewDockAction(ex.status, ans.submitted);
-            if (dock === 'recovery') {
-              return (
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <p className="text-[12px] font-semibold text-cinnabar">
-                    Exercise failed to build — retry it, or skip this card (a skipped card records no attempt).
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <Button variant="outline" size="sm" onClick={retryBuild}>
-                      Retry exercise
-                    </Button>
-                    <Button variant="subtle" size="sm" onClick={skipCard}>
-                      Skip this card
-                    </Button>
-                  </div>
-                </div>
-              );
-            }
-            if (dock === 'rate') {
-              return <RatingBar card={card} onRate={(g) => void rate(g)} busy={ratingBusy} />;
-            }
-            return (
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <Button variant="primary" onClick={() => void submit()} disabled={!canSubmit}>
-                  Submit answer
-                </Button>
-                <KeyHintsRow keys={kindHintKeys} />
-              </div>
-            );
-          })()}
+          {!ans.submitted ? (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <Button variant="primary" onClick={() => void submit()} disabled={!canSubmit}>
+                Submit answer
+              </Button>
+              <KeyHintsRow keys={kindHintKeys} />
+            </div>
+          ) : (
+            <RatingBar card={card} onRate={(g) => void rate(g)} busy={ratingBusy} />
+          )}
         </div>
       </div>
     </div>

@@ -7,24 +7,17 @@
  * study actions (Add to FSRS Review + Learner State selector) per the UI
  * addendum §4.3 overrides.
  *
- * V4 (Stream H): also renders appearances (lessons teaching this word —
- * clickable), a "Practise this word" action (only when the word is tracked or
- * has review cards — honest absence otherwise), and related-vocabulary chips
- * (character-sharing compounds + tracked words; click → onNavigateWord when
- * the host provides it, else a /dictionary?q= deep link).
+ * v5.5 Quiet AI: with `deepDive` (Reader dock), the single 深究 · Deep Dive
+ * plum link renders at the bottom — the one AI affordance per inspector panel.
  */
 import * as React from 'react';
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { BookOpen, Dumbbell } from 'lucide-react';
 import { db } from '@/lib/db/db';
 import { getExamples, lookupWord } from '@/lib/dictionary/dictionary';
 import { addWordToReview, tracksOfItem } from '@/lib/fsrs/fsrs';
 import { setDimensionState, ensureItem } from '@/lib/learner/model';
 import { numberedToMarked, toneSequence } from '@/lib/pinyin/pinyin';
-import { appearancesOf, relatedVocabulary } from '@/lib/knowledge/graph';
-import type { DictionaryWord, LearnerState, Track } from '@/lib/domain/types';
+import type { DictionaryWord, Dimension, LearnerState, Track } from '@/lib/domain/types';
 import { LEARNER_STATES, LEARNER_STATE_LABELS, TRACKS, TRACK_LABELS } from '@/lib/domain/types';
 import { TianZiGeRow } from '@/components/ui/TianZiGe';
 import { HskBadge, LearnerStateBadge, PosBadge, ProvenanceBadge, SealBadge } from '@/components/ui/SealBadge';
@@ -32,8 +25,7 @@ import { Button } from '@/components/ui/button';
 import { SectionLabel } from '@/components/ui/controls';
 import { SpeakerButton } from '@/components/ui/SpeakerButton';
 import { SaveToNotesPopover } from '@/components/notes/SaveToNotesPopover';
-import { learnerStateChipClass, useLearnerStates } from '@/components/dictionary/dictShared';
-import { practiceRouteFor, learnLessonHref } from '@/components/inspector/practice-links';
+import { AiDeepDive } from '@/components/dictionary/AiDeepDive';
 import { cn } from '@/lib/utils';
 
 /** Extract POS tags from cedict definitions (e.g. "(v)" / "(n)" prefixes). */
@@ -50,18 +42,17 @@ export function WordInspector({
   word: initialWord,
   contextSentence,
   onNavigateChar,
-  onNavigateWord,
   compact,
+  deepDive,
 }: {
   word: string;
   contextSentence?: string;
   onNavigateChar?: (char: string) => void;
-  /** navigate to another word inside the host surface (dictionary dock); when
-   *  absent, related-vocabulary chips deep-link to the dictionary search */
-  onNavigateWord?: (word: string) => void;
   compact?: boolean;
+  /** render the ONE quiet 深究 · Deep Dive link at the bottom (Reader dock).
+   * The Dictionary word entry hosts its own deep dive, so it leaves this off. */
+  deepDive?: boolean;
 }) {
-  const router = useRouter();
   const [dictWord, setDictWord] = React.useState<DictionaryWord | null | undefined>(undefined);
   const [added, setAdded] = React.useState<Track[]>([]);
   const [stateOpen, setStateOpen] = React.useState(false);
@@ -113,29 +104,8 @@ export function WordInspector({
     [item?.id],
     [] as Track[],
   );
-
-  // where this word appears across the app (lessons/notes/passages/groups) and
-  // the character-sharing related vocabulary — both live, both honest-empty
-  const appearances = useLiveQuery(() => appearancesOf({ type: 'word', key: initialWord }), [initialWord]);
-  const relatedVocab = useLiveQuery(() => relatedVocabulary(initialWord), [initialWord]);
-  const relatedWords = React.useMemo(() => {
-    const seen = new Set<string>([initialWord]);
-    const out: string[] = [];
-    const add = (w: string) => {
-      if (w && !seen.has(w) && out.length < 16) {
-        seen.add(w);
-        out.push(w);
-      }
-    };
-    for (const w of relatedVocab?.sharedCharacterLearnerWords ?? []) add(w.word);
-    for (const g of relatedVocab?.constellation ?? []) for (const w of g.words) add(w.s);
-    return out;
-  }, [relatedVocab, initialWord]);
-  const relatedStates = useLearnerStates(relatedWords);
-
   const overall = item?.dimensions.overall?.state;
   const chars = [...initialWord];
-  const tracked = Boolean(item) || (existingTracks?.length ?? 0) > 0;
 
   const pinyinMarked = dictWord ? dictWord.r.map((r) => numberedToMarked(r.p)).join(' / ') : null;
   const tones = dictWord?.r[0] ? toneSequence(dictWord.r[0].p) : [];
@@ -293,22 +263,6 @@ export function WordInspector({
             meaning: dictWord?.r[0]?.d[0],
           }}
         />
-        {/* V4: targeted practice — only when the word is tracked or has review
-            cards (an untracked word would dead-end in an empty practice queue) */}
-        {tracked ? (
-          <Button
-            variant="subtle"
-            size="sm"
-            onClick={() => router.push(practiceRouteFor('weak-vocab', initialWord))}
-            title={`Targeted practice — /practice?kind=weak-vocab&keys=${initialWord}`}
-          >
-            <Dumbbell size={13} /> Practise this word
-          </Button>
-        ) : (
-          <span className="max-w-[220px] text-[10px] leading-relaxed text-ink-3">
-            Practise appears once this word is tracked — add it to review above or meet it in a lesson.
-          </span>
-        )}
         {actionError && (
           <div role="alert" className="flex w-full flex-wrap items-center gap-2 rounded-card border border-cinnabar/40 bg-cinnabar-soft px-2 py-1.5 text-xs text-cinnabar">
             <span className="min-w-0 flex-1">{actionError}</span>
@@ -372,73 +326,6 @@ export function WordInspector({
         </div>
       )}
 
-      {/* appearances — where this word lives across the app */}
-      {appearances && (
-        <div>
-          <SectionLabel>Appearances</SectionLabel>
-          {appearances.lessons.length === 0 ? (
-            <p className="mt-1.5 text-xs leading-relaxed text-ink-3">
-              No lessons reference this word yet{appearances.notes.length + appearances.passages.length + appearances.vocabGroups.length > 0 ? ' — but it appears in your own material below.' : '.'}
-            </p>
-          ) : (
-            <ul className="mt-2 space-y-1.5">
-              {appearances.lessons.map((l) => (
-                <li key={l.lessonId}>
-                  <Link
-                    href={learnLessonHref(l.lessonId)}
-                    className="state-change flex items-center justify-between gap-2 rounded-card border border-hairline bg-surface px-2.5 py-2 text-[13px] text-ink hover:border-strong"
-                  >
-                    <span className="flex min-w-0 items-center gap-2">
-                      <BookOpen size={13} className="shrink-0 text-ink-3" aria-hidden />
-                      <span className="min-w-0 truncate">{l.title}</span>
-                    </span>
-                    {l.level ? <SealBadge tone="outline" mono>{l.level}</SealBadge> : null}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-          {(appearances.notes.length > 0 || appearances.passages.length > 0 || appearances.vocabGroups.length > 0) && (
-            <p className="mt-1.5 text-[11px] leading-relaxed text-ink-3">
-              Also appears in {appearances.notes.length} note{appearances.notes.length === 1 ? '' : 's'},{' '}
-              {appearances.passages.length} passage{appearances.passages.length === 1 ? '' : 's'} and{' '}
-              {appearances.vocabGroups.length} vocab group{appearances.vocabGroups.length === 1 ? '' : 's'}.
-            </p>
-          )}
-          {appearances.lessonScanSkipped && (
-            <p className="mt-1 text-[10px] leading-relaxed text-ink-3">
-              Lesson list comes from persisted knowledge edges only (lesson table too large to scan).
-            </p>
-          )}
-        </div>
-      )}
-
-      {/* related vocabulary — character-sharing compounds + tracked words */}
-      {relatedVocab && relatedWords.length > 0 && (
-        <div>
-          <SectionLabel>Related vocabulary</SectionLabel>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {relatedWords.map((w) => {
-              const ws = relatedStates.get(w);
-              const cls = cn('state-change rounded-chip border px-1.5 py-1', learnerStateChipClass(ws));
-              const title = `${w}${ws ? ` — ${LEARNER_STATE_LABELS[ws.state]}${ws.due ? ' · due' : ''}` : ''}`;
-              return onNavigateWord ? (
-                <button key={w} onClick={() => onNavigateWord(w)} title={title} className={cls}>
-                  <span className="font-hanzi text-[14px]">{w}</span>
-                </button>
-              ) : (
-                <Link key={w} href={`/dictionary?q=${encodeURIComponent(w)}`} title={title} className={cls}>
-                  <span className="font-hanzi text-[14px]">{w}</span>
-                </Link>
-              );
-            })}
-          </div>
-          <p className="mt-1.5 text-[10px] leading-relaxed text-ink-3">
-            Compounds sharing a character — colored by your live learner state. Click a chip to inspect that word.
-          </p>
-        </div>
-      )}
-
       {/* Tatoeba examples */}
       {examples.length > 0 && (
         <div>
@@ -463,6 +350,9 @@ export function WordInspector({
           </div>
         </div>
       )}
+
+      {/* v5.5 Quiet AI — the ONE 深究 · Deep Dive link (Reader dock only) */}
+      {deepDive ? <AiDeepDive targetType="word" targetKey={initialWord} /> : null}
     </div>
   );
 }

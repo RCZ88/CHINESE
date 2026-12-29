@@ -11,9 +11,19 @@
  * - A stored result (from lessonProgress.exerciseResults) is re-displayed by
  *   re-grading the stored response — no hidden state hydration.
  * - The parent page persists: lessonProgress.exerciseResults + db.attempts.
+ *
+ * WS5 (difficulty moves into the lesson): the scaffolding adapts LIVE to the
+ * tier held in LessonDifficultyContext — foundational adds a word bank +
+ * glosses + structural hints, challenging/stretch free-type the cloze and
+ * hide English support behind explicit reveals, stretch additionally hides
+ * the free-writing model answer and the verdict notes. Without a provider
+ * (legacy tests/previews) the tier falls back to 'standard' — the pre-v5
+ * rendering, byte for byte. Difficulty transitions never wipe in-flight
+ * answers: the runner is not keyed by tier, so `text` / chips / selection
+ * state survive a toggle mid-exercise.
  */
 import * as React from 'react';
-import { Check, Mic, Square, X } from 'lucide-react';
+import { Check, Lightbulb, Mic, Square, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input, Textarea, SectionLabel } from '@/components/ui/controls';
 import { SealBadge } from '@/components/ui/SealBadge';
@@ -21,6 +31,7 @@ import { SpeakerButton } from '@/components/ui/SpeakerButton';
 import { KeycapHints } from '@/components/learn/toast';
 import { cn } from '@/lib/utils';
 import { gradeExercise, type GradeResult } from '@/lib/lessons/grading';
+import { scaffoldingFor, useLessonDifficulty, wordBankFor } from '@/lib/lessons/difficulty';
 import type { Exercise, LessonBlockType } from '@/lib/lessons/schema';
 
 type ExerciseBlock = Extract<LessonBlockType, { type: 'exercise' }>;
@@ -34,25 +45,6 @@ export type ExerciseResultHandler = (
 ) => void | Promise<void>;
 
 type Chip = { uid: string; text: string };
-
-/**
- * Code-point-aware character count for free-writing drafts (UI/UX audit §5
- * LOW). The spread iterates code points, not UTF-16 units, so CJK Extension
- * characters (e.g. 𠀇) count as ONE character — and surrounding whitespace is
- * trimmed before counting, matching how grading measures length.
- */
-export function freeWritingCharCount(text: string): number {
-  return [...text.trim()].length;
-}
-
-/**
- * Free-writing submit gating: Submit stays disabled (with an explaining
- * title) until the trimmed draft meets the exercise minimum — grading marks
- * shorter answers wrong on length, so the rule must be visible BEFORE submit.
- */
-export function freeWritingSubmitReady(text: string, minChars: number): boolean {
-  return freeWritingCharCount(text) >= minChars;
-}
 
 function shuffle<T>(arr: T[]): T[] {
   const out = [...arr];
@@ -84,6 +76,37 @@ function parseStored(ex: Exercise, stored: string): unknown {
   return stored;
 }
 
+/**
+ * WS5 structural hint — the first character of the answer + the exercise's own
+ * explanation, for the typed-answer kinds (cloze / translation /
+ * grammar-correction / sentence-order). Shown through the "Hint" button at
+ * foundational + standard (`scaffoldingFor(tier).showHints`).
+ */
+function hintFor(ex: Exercise): { first: string; explanation: string } | null {
+  const firstOf = (s: string | undefined) => {
+    const t = s?.trim();
+    return t ? [...t][0] : undefined;
+  };
+  let first: string | undefined;
+  switch (ex.kind) {
+    case 'cloze':
+      first = firstOf(ex.accepted[0]);
+      break;
+    case 'translation':
+      first = firstOf(ex.exampleAnswer);
+      break;
+    case 'grammar-correction':
+      first = firstOf(ex.correct);
+      break;
+    case 'sentence-order':
+      first = firstOf(ex.answer[0]);
+      break;
+    default:
+      return null; // mcq / listening / free-writing / speaking carry their own scaffolding
+  }
+  return first ? { first, explanation: ex.explanation } : null;
+}
+
 export function ExerciseRunner({
   block,
   simplify,
@@ -97,6 +120,21 @@ export function ExerciseRunner({
 }) {
   const ex = block.exercise;
   const ctx = React.useMemo(() => (simplify ? { simplify } : {}), [simplify]);
+
+  // ---- WS5 live difficulty scaffolding ---------------------------------------
+  // Falls back to 'standard' when no provider is mounted (legacy tests) — the
+  // pre-v5 behavior. Toggling difficulty re-renders with new flags but NEVER
+  // remounts this runner, so every draft below survives the transition.
+  const { difficulty, targetVocab } = useLessonDifficulty();
+  const sc = React.useMemo(() => scaffoldingFor(difficulty), [difficulty]);
+  // challenging/stretch: English support stays available behind an explicit reveal
+  const [revealHint, setRevealHint] = React.useState(false);
+  // foundational/standard: structural hint (first character + explanation)
+  const [hintOpen, setHintOpen] = React.useState(false);
+  // foundational: clickable English gloss under the prompt (visible by default)
+  const [glossOpen, setGlossOpen] = React.useState(true);
+  // stretch: verdict explanation/expected behind an explicit reveal
+  const [verdictNotesOpen, setVerdictNotesOpen] = React.useState(false);
 
   // draft state (live editing); a stored result is DERIVED, not hydrated
   const [fresh, setFresh] = React.useState<{ result: GradeResult; serialized: string } | null>(null);
@@ -134,6 +172,17 @@ export function ExerciseRunner({
   const submitted = fresh?.result ?? storedGrade;
   const done = submitted !== null;
 
+  // challenging/stretch hide English support pre-submission; after submitting
+  // (or a stored result) the support shows again — hidden ≠ removed
+  const supportHidden = !sc.showHints && !done && !revealHint;
+  // foundational/standard: the deterministic cloze word bank (accepted answers
+  // + distractors from the lesson vocab + the sentence itself)
+  const wordBank = React.useMemo(
+    () => (ex.kind === 'cloze' && sc.showWordBankCloze ? wordBankFor(ex, { targetVocab }) : []),
+    [ex, sc.showWordBankCloze, targetVocab],
+  );
+  const hint = React.useMemo(() => (sc.showHints ? hintFor(ex) : null), [sc.showHints, ex]);
+
   // ---- display values (stored takes over unless retrying / fresh answer) ------
   const displayText = showingStored ? String(storedRaw ?? '') : text;
   const displaySelected =
@@ -148,7 +197,10 @@ export function ExerciseRunner({
       : answer;
   const displayPool: Chip[] = showingStored && ex.kind === 'sentence-order' ? [] : pool;
   const displayRecordedNote = showingStored && ex.kind === 'speaking' ? String(storedRaw ?? '') : recordedNote;
-  const sampleShown = showSample || (showingStored && ex.kind === 'free-writing');
+  // stretch (strict production): a stored result does NOT auto-reveal the
+  // sample either — it stays behind the explicit "Reveal model answer"
+  const sampleShown =
+    showSample || (showingStored && ex.kind === 'free-writing' && !sc.strictProduction);
 
   const submit = React.useCallback(
     (raw: unknown) => {
@@ -156,10 +208,13 @@ export function ExerciseRunner({
       const serialized = serializeResponse(ex, raw);
       setFresh({ result, serialized });
       setRetrying(false);
-      if (ex.kind === 'free-writing') setShowSample(true);
+      // stretch (strict production): the sample answer stays behind an explicit
+      // "Reveal model answer" — no auto-reveal on submit
+      if (ex.kind === 'free-writing' && !sc.strictProduction) setShowSample(true);
+      setVerdictNotesOpen(false);
       void onResult(ex, result, serialized);
     },
-    [ex, ctx, onResult],
+    [ex, ctx, onResult, sc.strictProduction],
   );
 
   const retry = () => {
@@ -170,6 +225,9 @@ export function ExerciseRunner({
     setRubricTicks({});
     setShowSample(false);
     setRecordedNote(null);
+    setHintOpen(false);
+    setRevealHint(false);
+    setVerdictNotesOpen(false);
     if (ex.kind === 'sentence-order') {
       setAnswer([]);
       setPool(shuffle(ex.tokens).map((t, i) => ({ uid: `t${i}`, text: t })));
@@ -304,6 +362,20 @@ export function ExerciseRunner({
               <SpeakerButton text={ex.audioText} label="Play the listening audio" />
               <span className="text-sm text-ink-2">{ex.question}</span>
             </div>
+          ) : supportHidden && ex.promptHanzi ? (
+            /* challenging/stretch with a Chinese prompt available: the English
+             * prompt is support, hidden behind a reveal — the exercise stays
+             * answerable through promptHanzi + the options below */
+            <div>
+              <Button
+                variant="ghost"
+                size="xs"
+                onClick={() => setRevealHint(true)}
+                title="Harder tiers hide the English prompt when the Chinese one is shown — reveal it if you need it"
+              >
+                <Lightbulb size={12} /> Reveal hint — show the English prompt
+              </Button>
+            </div>
           ) : (
             <p className="text-sm font-medium leading-relaxed text-ink">{ex.prompt}</p>
           )}
@@ -386,7 +458,48 @@ export function ExerciseRunner({
               );
             })()}
           </p>
-          {ex.translation ? <p className="text-xs text-ink-3">{ex.translation}</p> : null}
+          {/* English support line — foundational: clickable gloss (visible) ·
+           * standard: unchanged · challenging/stretch: behind a reveal */}
+          {ex.translation ? (
+            sc.showEnglishGlosses ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setGlossOpen((v) => !v)}
+                  aria-pressed={glossOpen}
+                  className="state-change rounded-chip border border-hairline bg-rail px-2 py-0.5 text-[11px] text-ink-2 hover:border-strong hover:text-ink"
+                  title={glossOpen ? 'Hide the English gloss' : 'Show the English gloss'}
+                >
+                  {glossOpen ? 'Hide gloss' : 'Show gloss'}
+                </button>
+                {glossOpen ? <p className="text-xs text-ink-3">{ex.translation}</p> : null}
+              </div>
+            ) : supportHidden ? (
+              <Button variant="ghost" size="xs" onClick={() => setRevealHint(true)}>
+                <Lightbulb size={12} /> Reveal hint — show the English sentence
+              </Button>
+            ) : (
+              <p className="text-xs text-ink-3">{ex.translation}</p>
+            )
+          ) : null}
+          {/* foundational/standard: the word bank (deterministic — answers +
+           * distractors). challenging/stretch: free-typed input only. */}
+          {sc.showWordBankCloze && wordBank.length > 0 && !done ? (
+            <div className="flex flex-wrap items-center gap-1.5" aria-label="Word bank — click a word to fill the blank">
+              <span className="seal-label text-ink-3">word bank</span>
+              {wordBank.map((w) => (
+                <button
+                  key={w}
+                  type="button"
+                  onClick={() => setText(w)}
+                  title={`Fill the blank with ${w}`}
+                  className="state-change sheet-tactile rounded-chip border border-hairline bg-rail px-2 py-1 font-hanzi text-[16px] text-ink hover:border-strong"
+                >
+                  {w}
+                </button>
+              ))}
+            </div>
+          ) : null}
           {!done ? (
             <div className="flex items-center gap-3">
               <Button variant="primary" size="sm" disabled={!displayText.trim()} onClick={() => submit(displayText)}>
@@ -575,18 +688,18 @@ export function ExerciseRunner({
           />
           <div className="flex flex-wrap items-center gap-3">
             <span className="font-mono text-[11px] text-ink-3">
-              {freeWritingCharCount(displayText)}/{ex.minChars} chars (minimum)
+              {[...(displayText.trim())].length}/{ex.minChars} chars (minimum)
             </span>
             {!done ? (
               <Button
                 variant="primary"
                 size="sm"
                 onClick={() => submit(displayText)}
-                disabled={!freeWritingSubmitReady(displayText, ex.minChars)}
+                disabled={[...(displayText.trim())].length < ex.minChars}
                 title={
-                  freeWritingSubmitReady(displayText, ex.minChars)
-                    ? 'Submit for self-assessment'
-                    : `Write at least ${ex.minChars} characters before submitting — grading marks shorter answers wrong on length.`
+                  [...(displayText.trim())].length < ex.minChars
+                    ? `Write at least ${ex.minChars} characters before submitting — grading marks shorter answers wrong on length.`
+                    : 'Submit for self-assessment'
                 }
               >
                 Submit for self-assessment
@@ -603,7 +716,13 @@ export function ExerciseRunner({
             <SpeakerButton text={ex.phrase} label="Play the reference audio" />
             <div>
               <p className="font-hanzi text-[19px] leading-relaxed text-ink">{ex.phrase}</p>
-              <p className="text-xs text-ink-3">{ex.translation}</p>
+              {supportHidden ? (
+                <Button variant="ghost" size="xs" onClick={() => setRevealHint(true)}>
+                  <Lightbulb size={12} /> Reveal hint — show the English
+                </Button>
+              ) : (
+                <p className="text-xs text-ink-3">{ex.translation}</p>
+              )}
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -651,6 +770,26 @@ export function ExerciseRunner({
         </div>
       )}
 
+      {/* ------------------------------ WS5 structural hint (foundational + standard) */}
+      {hint && !done ? (
+        <div className="flex flex-col items-start gap-1.5">
+          <Button
+            variant="ghost"
+            size="xs"
+            onClick={() => setHintOpen((v) => !v)}
+            aria-pressed={hintOpen}
+            title="Reveal the first character of the answer + the structural explanation"
+          >
+            <Lightbulb size={12} /> {hintOpen ? 'Hide hint' : 'Hint'}
+          </Button>
+          {hintOpen ? (
+            <p className="rounded-card border border-hairline bg-inspector px-2.5 py-2 text-xs leading-relaxed text-ink-2">
+              starts with <span className="font-hanzi text-[15px] text-ink">{hint.first}</span> — {hint.explanation}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
       {/* -------------------------------------------------------- free-writing rubric */}
       {done && ex.kind === 'free-writing' && submitted?.rubric ? (
         <div className="rounded-card border border-hairline bg-inspector p-3">
@@ -687,7 +826,11 @@ export function ExerciseRunner({
               <Check size={14} /> Record self-assessment
             </Button>
             <Button variant="ghost" size="sm" onClick={() => setShowSample((s) => !s)}>
-              {sampleShown ? 'Hide sample answer' : 'Reveal sample answer'}
+              {sampleShown
+                ? 'Hide sample answer'
+                : sc.strictProduction
+                  ? 'Reveal model answer'
+                  : 'Reveal sample answer'}
             </Button>
           </div>
           {sampleShown ? (
@@ -714,15 +857,28 @@ export function ExerciseRunner({
               {submitted.tier}
             </SealBadge>
           </div>
-          {submitted.explanation ? (
-            <p className="mt-1.5 text-xs leading-relaxed text-ink-2">{submitted.explanation}</p>
-          ) : null}
-          {!submitted.correct && submitted.expected ? (
-            <p className="mt-2 font-hanzi text-[16px] leading-relaxed text-ink">
-              <span className="seal-label mr-2 text-ink-3">expected</span>
-              {submitted.expected}
-            </p>
-          ) : null}
+          {sc.strictProduction && !verdictNotesOpen ? (
+            /* stretch — stricter grading display: the explanation + expected
+             * answer sit behind an explicit reveal; the verdict line itself stays
+             * honest and immediate. No partial-credit cosmetics on this tier. */
+            <div className="mt-1.5">
+              <Button variant="ghost" size="xs" onClick={() => setVerdictNotesOpen(true)}>
+                Reveal answer notes
+              </Button>
+            </div>
+          ) : (
+            <>
+              {submitted.explanation ? (
+                <p className="mt-1.5 text-xs leading-relaxed text-ink-2">{submitted.explanation}</p>
+              ) : null}
+              {!submitted.correct && submitted.expected ? (
+                <p className="mt-2 font-hanzi text-[16px] leading-relaxed text-ink">
+                  <span className="seal-label mr-2 text-ink-3">expected</span>
+                  {submitted.expected}
+                </p>
+              ) : null}
+            </>
+          )}
           {displayRecordedNote ? (
             <p className="mt-1 font-mono text-[11px] text-ink-3">{displayRecordedNote}</p>
           ) : null}

@@ -31,6 +31,7 @@ import { ProviderStatusBanner, EmptyStateCard } from '@/components/ui/StateCards
 import { Button } from '@/components/ui/button';
 import { SectionLabel, Textarea } from '@/components/ui/controls';
 import { ConfidenceBadge } from '@/components/ui/SealBadge';
+import { HanziChrome } from '@/components/ui/HanziChrome';
 import { Toast } from '@/components/hwshared/bits';
 import { Upload, X, Check, Trash2, Send, ArrowLeft, Camera, TriangleAlert } from 'lucide-react';
 
@@ -295,11 +296,20 @@ export function OcrPipeline() {
     <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6">
       {toast ? <Toast message={toast} onDismiss={() => setToast(null)} link={{ href: '/reader', label: 'Open Reader' }} /> : null}
 
-      <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
+      {/* v5.5 bilingual page title lockup — 拓印 / Photo OCR (this component is
+          the single consumer of the /handwriting/ocr workspace header) */}
+      <header className="mb-4 flex flex-wrap items-end justify-between gap-3 border-b border-hairline pb-5">
         <div>
-          <SectionLabel>Handwriting · Photo OCR</SectionLabel>
-          <h1 className="text-[18px] font-semibold leading-tight text-ink">Photo OCR Pipeline</h1>
-          <p className="mt-1 max-w-xl text-xs leading-relaxed text-ink-2">
+          <div
+            className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em]"
+            style={{ color: 'var(--accent-gold)' }}
+          >
+            Rubbing Transfer · 拓印
+          </div>
+          <div className="mt-2">
+            <HanziChrome hanzi="拓印" en="Photo OCR" size={26} />
+          </div>
+          <p className="mt-2 max-w-xl text-xs leading-relaxed text-ink-2">
             OCR engines (PP-OCRv6 / PaddleOCR-VL) are Python runtimes that cannot execute inside this web app — this
             screen is an honest HTTP adapter to a sidecar, with manual paste as the always-available fallback.
           </p>

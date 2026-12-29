@@ -11,7 +11,6 @@ import type {
   CharGraphic,
   CharacterMeta,
   CurriculumChapterRow,
-  CurriculumNodeRow,
   DictionaryWord,
   DocumentRow,
   EventRow,
@@ -20,19 +19,17 @@ import type {
   HskTrackRow,
   HskWord,
   HwCorrectionRow,
-  KnowledgeEdgeRow,
+  HwAttemptRow,
+  RelaySessionRow,
   LearnerItem,
-  LessonCompletionSummaryRow,
   LessonGenHistoryRow,
   LessonProgressRow,
-  LessonRelationRow,
   LessonRow,
   MetaRow,
   NoteRow,
   NoteSectionRow,
   PassageAnalysisRow,
   PassageRow,
-  PracticeSessionRow,
   ReviewCardRow,
   ReviewLogRow,
   SessionRow,
@@ -41,8 +38,11 @@ import type {
   AiActionBatch,
   ExamRunRow,
   TextbookReferenceRow,
-  TutorPlanRow,
   VocabGroupRow,
+  CurriculumNodeRow,
+  LessonRelationRow,
+  AiChatSessionRow,
+  ExclusionConfigRow,
 } from '../domain/types';
 
 export class HanziLabDB extends Dexie {
@@ -93,15 +93,17 @@ export class HanziLabDB extends Dexie {
   aiEnrichments!: Table<AiEnrichmentRow, string>;
   passageAnalyses!: Table<PassageAnalysisRow, string>;
 
-  // v4 intelligent-learning-environment (db v8): curriculum hierarchy nodes,
-  // lesson relations, knowledge-graph edges, tutor plans, completion
-  // summaries, targeted practice sessions — ALL additive new tables.
+  // lesson network graph (db v8): curriculum tree nodes + typed lesson edges
   curriculumNodes!: Table<CurriculumNodeRow, string>;
   lessonRelations!: Table<LessonRelationRow, string>;
-  knowledgeEdges!: Table<KnowledgeEdgeRow, string>;
-  tutorPlans!: Table<TutorPlanRow, string>;
-  completionSummaries!: Table<LessonCompletionSummaryRow, string>;
-  practiceSessions!: Table<PracticeSessionRow, string>;
+
+  // AI chat registry + exclusion config (db v9)
+  aiChatSessions!: Table<AiChatSessionRow, string>;
+  exclusionConfig!: Table<ExclusionConfigRow, string>;
+
+  // V5 relay loop sessions + v5.5 handwriting scoring ledger (db v10)
+  aiRelaySessions!: Table<RelaySessionRow, string>;
+  hwAttempts!: Table<HwAttemptRow, string>;
 
   // misc
   settings!: Table<AppSettings & { key: string }, string>;
@@ -179,19 +181,30 @@ export class HanziLabDB extends Dexie {
       passageAnalyses: 'id, passageId, updatedAt',
     });
     this.version(8).stores({
-      // v8 (intelligent learning environment): hierarchical curriculum
-      // (path → track → chapter → section), persistent lesson relationships,
-      // the knowledge graph, tutor request/plan records, structured
-      // completion summaries and targeted practice sessions. Additive — new
-      // tables + new index on lessons.sectionId only; no data moves.
-      curriculumNodes: 'id, nodeType, parentId, track, number, [nodeType+parentId], updatedAt',
-      lessonRelations: 'id, fromLessonId, toLessonId, relation, [fromLessonId+relation], [toLessonId+relation]',
-      knowledgeEdges:
-        'id, fromType, fromKey, toType, toKey, relation, [fromType+fromKey], [toType+toKey], createdAt',
-      tutorPlans: 'id, createdAt, status, intent',
-      completionSummaries: 'lessonId, generatedAt',
-      practiceSessions: 'id, kind, startedAt, completed',
-      lessons: 'id, createdAt, source, level, chapterId, kind, sectionId',
+      // v8 (lesson network graph): curriculum tree nodes + typed directed
+      // edges between lessons. Additive — new tables plus new lesson indexes
+      // (difficulty/batchId for the Network Graph filters); no data moves.
+      curriculumNodes: 'id, parentId, kind, track, order',
+      lessonRelations: 'id, fromLessonId, toLessonId, relationType, [fromLessonId+toLessonId]',
+      lessons: 'id, createdAt, source, level, chapterId, kind, difficulty, batchId',
+    });
+    this.version(9).stores({
+      // v9 (autonomous AI orchestration): AI chat session registry (lean
+      // continuation prompts + cross-AI context transfer) and the editable
+      // do-not-reteach exclusion config. Additive — new tables only.
+      // NOTE: isActive/isInitialized stay booleans on rows (NOT indexes —
+      // IndexedDB cannot index booleans); active lookups filter in JS.
+      aiChatSessions: 'id, providerLabel, lastSyncedAt, createdAt',
+      exclusionConfig: 'key',
+    });
+    this.version(10).stores({
+      // v10 (V5 relay loop + v5.5 handwriting scoring): persistent relay
+      // sessions keyed by taskGroupId ($ref alias map, step-hash idempotence
+      // index, verbatim round log) and the per-attempt handwriting score
+      // ledger. Additive — new tables only; no data moves. rounds/refMap/
+      // stepHashes stay plain columns (objects are not indexable).
+      aiRelaySessions: 'id, updatedAt, status',
+      hwAttempts: 'id, char, timestamp',
     });
   }
 }
@@ -203,14 +216,21 @@ export const DATA_PACKS_VERSION = 'v1';
 export async function getSetting(): Promise<AppSettings> {
   const row = await db.settings.get('app');
   const defaults: AppSettings = {
-    theme: 'system',
+    theme: 'day', // v5.5 default: Day (宣纸素笺)
+    uiSkin: 'sanctuary',
+    navMode: 'atlas',
+    chromePinyinMode: 'micro',
     sessionLength: 18,
     aiSpendCapUsd: 10,
     fspDesiredRetention: 0.9,
   };
   if (!row) return defaults;
   const { key: _key, ...rest } = row;
-  return { ...defaults, ...rest };
+  // legacy rows written by v4/v5.0 stored 'light' | 'dark' | 'system'
+  const merged = { ...defaults, ...rest };
+  if (merged.theme === ('light' as AppSettings['theme'])) merged.theme = 'day';
+  if (merged.theme === ('dark' as AppSettings['theme'])) merged.theme = 'night';
+  return merged;
 }
 
 export async function saveSetting(patch: Partial<AppSettings>): Promise<void> {

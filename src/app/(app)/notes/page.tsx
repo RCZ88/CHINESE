@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * /notes — Master Notes Board (workstream 5 revamp).
+ * /notes — 藏书阁 · Master Notes Board (workstream 5 revamp, v5.5 sanctuary).
  *
  * A personal Chinese study hub where OCR/PDF ingestion is ONE import source
  * among several. Top view tabs:
@@ -13,14 +13,17 @@
  * functionality removed — it now also benefits from the extended editor
  * (section picker + clickable Hanzi preview).
  *
- * AI actions (notes-organize / note-lesson) run through NotesAiPanel — a
- * Mode A manual web-chat exchange with Zod validation, additive-only apply.
+ * v5.5 Quiet AI: the notes AI drawer (notes-organize task, Mode A manual
+ * web-chat exchange with Zod validation, additive-only apply) opens ONLY
+ * from the single 整理 quiet link on the Overview tab — no per-row AI
+ * buttons on notes or groups.
  */
 import * as React from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { NotebookText, Search, X } from 'lucide-react';
+import { Search, X } from 'lucide-react';
 import { db } from '@/lib/db/db';
 import { Segmented, Input } from '@/components/ui/controls';
+import { HanziChrome } from '@/components/ui/HanziChrome';
 import { cn } from '@/lib/utils';
 import type { DocumentRow, NoteRow } from '@/lib/domain/types';
 import { SourcesPane } from '@/components/notes/SourcesPane';
@@ -31,7 +34,7 @@ import { SectionsBoard } from '@/components/notes/SectionsBoard';
 import { GroupsBoard } from '@/components/notes/GroupsBoard';
 import { SavedFromLessons } from '@/components/notes/SavedFromLessons';
 import { NotesAiPanel, type NotesAiRequest } from '@/components/notes/NotesAiPanel';
-import { NOTE_LESSON_TASK, NOTES_ORGANIZE_TASK } from '@/lib/notes/ai';
+import { NOTES_ORGANIZE_TASK } from '@/lib/notes/ai';
 import { Toaster } from '@/components/notes/toast';
 
 type Tab = 'all' | 'notes' | 'groups' | 'lessons' | 'sources';
@@ -39,7 +42,7 @@ type Tab = 'all' | 'notes' | 'groups' | 'lessons' | 'sources';
 const TAB_SUBTITLES: Record<Tab, string> = {
   all: 'one workspace — sections · notes · groups · lesson backlinks',
   notes: 'markdown notes assigned to sections · clickable hanzi',
-  groups: 'custom hanzi / word / structure sets · practice + AI lessons',
+  groups: 'custom hanzi / word / structure sets · practice in Review',
   lessons: 'what lesson surfaces saved here, and where it came from',
   sources: 'local ingestion · md / txt / pdf / docx / paste → deterministic extraction',
 };
@@ -77,21 +80,6 @@ export default function NotesPage() {
     setAiOpen(true);
   }
 
-  async function openLessonFromGroup(groupId: string, groupName: string) {
-    setAiRequest({ task: NOTE_LESSON_TASK, source: { kind: 'group', groupId }, sourceLabel: groupName });
-    setAiOpen(true);
-  }
-
-  async function openLessonFromNote(noteId: string) {
-    const note = await db.notes.get(noteId);
-    setAiRequest({
-      task: NOTE_LESSON_TASK,
-      source: { kind: 'note', noteId },
-      sourceLabel: note?.title ?? 'note',
-    });
-    setAiOpen(true);
-  }
-
   function goToNotes(noteId: string | null) {
     setTab('notes');
     setSelectedNoteId(noteId);
@@ -100,10 +88,20 @@ export default function NotesPage() {
   return (
     <div className="flex min-h-full flex-col lg:h-full">
       <header className="flex shrink-0 flex-col gap-2 border-b border-hairline bg-surface px-4 py-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <NotebookText size={15} className="text-cinnabar" />
-          <h1 className="text-[15px] font-semibold text-ink">Notes — Master Study Board</h1>
-          <span className="ml-auto hidden font-mono text-[11px] text-ink-3 sm:inline">{TAB_SUBTITLES[tab]}</span>
+        {/* v5.5 bilingual page title lockup — 藏书阁 / Notes Archive */}
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <div
+              className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em]"
+              style={{ color: 'var(--accent-gold)' }}
+            >
+              Notes Archive · 藏书阁
+            </div>
+            <div className="mt-1.5">
+              <HanziChrome hanzi="藏书阁" en="Notes Archive" size={26} />
+            </div>
+          </div>
+          <span className="hidden font-mono text-[11px] text-ink-3 sm:inline">{TAB_SUBTITLES[tab]}</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Segmented<Tab>
@@ -212,12 +210,9 @@ export default function NotesPage() {
                 setSelectedDocumentId(id);
                 setTab('sources');
               }}
-              onGenerateLessonFromNote={(noteId) => void openLessonFromNote(noteId)}
             />
           )}
-          {tab === 'groups' && (
-            <GroupsBoard query={query} onGenerateLesson={(id, name) => void openLessonFromGroup(id, name)} />
-          )}
+          {tab === 'groups' && <GroupsBoard query={query} />}
           {tab === 'lessons' && <SavedFromLessons query={query} />}
         </div>
       )}

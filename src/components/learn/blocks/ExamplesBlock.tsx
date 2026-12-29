@@ -9,14 +9,22 @@
  *    back — matching underlines, the rest dims),
  *  - inline SpeakerButton + clean per-block translation toggle,
  *  - hover-revealed "Pin to Notes" per line via SaveToNotesPopover.
+ *
+ * WS5 (difficulty): pinyin/English visibility adapts to the live tier —
+ * foundational/standard keep the full pinyin row (foundational = "full ruby
+ * support"), challenging/stretch hide it behind a per-item 「显示 pinyin」toggle
+ * and start the English toggle hidden. Only VISIBILITY changes — the span
+ * data + LessonFocusProvider linking is untouched at every tier. Without a
+ * provider the tier falls back to 'standard' (the pre-v5 rendering).
  */
 import * as React from 'react';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, Languages } from 'lucide-react';
 import { SectionLabel } from '@/components/ui/controls';
 import { Button } from '@/components/ui/button';
 import { SpeakerButton } from '@/components/ui/SpeakerButton';
 import { SaveToNotesPopover } from '@/components/notes/SaveToNotesPopover';
 import { RoleSpanText } from './LessonFocus';
+import { scaffoldingFor, useLessonDifficulty } from '@/lib/lessons/difficulty';
 import { fallbackKey, type FallbackSpan } from '@/lib/lessons/highlight';
 import type { LessonBlockType } from '@/lib/lessons/schema';
 
@@ -31,7 +39,21 @@ export function ExamplesBlock({
   fallback?: Map<string, FallbackSpan[]>;
   sourceLessonId?: string;
 }) {
-  const [showEn, setShowEn] = React.useState(true);
+  // WS5 — live tier (fallback 'standard' without a provider: pre-v5 behavior)
+  const { difficulty } = useLessonDifficulty();
+  const sc = scaffoldingFor(difficulty);
+  // challenging/stretch start with the English support hidden (still available
+  // behind the toggle — hidden ≠ removed)
+  const [showEn, setShowEn] = React.useState(() => !sc.hidePinyinByDefault);
+  // per-item pinyin reveals (challenging/stretch only — a Set of item indices)
+  const [pinyinShown, setPinyinShown] = React.useState<ReadonlySet<number>>(new Set());
+  const togglePinyin = (i: number) =>
+    setPinyinShown((s) => {
+      const next = new Set(s);
+      if (next.has(i)) next.delete(i);
+      else next.add(i);
+      return next;
+    });
 
   return (
     <div className="space-y-3">
@@ -62,11 +84,37 @@ export function ExamplesBlock({
                 <div className="min-w-0 flex-1">
                   <RoleSpanText className="zh-example block text-ink" spans={spans} text={it.hanzi} />
                   {it.pinyin ? (
-                    <RoleSpanText
-                      className="mt-0.5 block font-mono text-[11px] leading-relaxed text-ink-3"
-                      spans={it.pinyinSpans}
-                      text={it.pinyin}
-                    />
+                    sc.hidePinyinByDefault ? (
+                      <div className="mt-0.5">
+                        {pinyinShown.has(i) ? (
+                          <RoleSpanText
+                            className="block font-mono text-[11px] leading-relaxed text-ink-3"
+                            spans={it.pinyinSpans}
+                            text={it.pinyin}
+                          />
+                        ) : null}
+                        <button
+                          type="button"
+                          onClick={() => togglePinyin(i)}
+                          aria-pressed={pinyinShown.has(i)}
+                          className="state-change mt-0.5 inline-flex items-center gap-1 rounded-chip border border-hairline bg-rail px-1.5 py-0.5 text-[10px] text-ink-3 hover:border-strong hover:text-ink-2"
+                          title={
+                            pinyinShown.has(i)
+                              ? 'Hide the pinyin for this line'
+                              : 'Reveal the pinyin for this line — harder tiers keep it behind a click'
+                          }
+                        >
+                          <Languages size={10} />
+                          {pinyinShown.has(i) ? '隐藏 pinyin' : '显示 pinyin'}
+                        </button>
+                      </div>
+                    ) : (
+                      <RoleSpanText
+                        className="mt-0.5 block font-mono text-[11px] leading-relaxed text-ink-3"
+                        spans={it.pinyinSpans}
+                        text={it.pinyin}
+                      />
+                    )
                   ) : null}
                   {showEn ? (
                     <RoleSpanText

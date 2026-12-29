@@ -1,16 +1,24 @@
 'use client';
 
 /**
- * Settings → Study — session cadence, FSRS desired retention, theme pointer,
- * onboarding reset. All writes go through the Dexie-backed settings store.
+ * Settings → Study — session cadence, lesson difficulty preference, FSRS
+ * desired retention, theme pointer, onboarding reset. All writes go through
+ * the Dexie-backed settings store (the difficulty preference lives in
+ * db.meta — the AppSettings type is lead-owned and stays untouched).
  */
 import * as React from 'react';
-import { RotateCcw, Palette } from 'lucide-react';
+import { RotateCcw, Palette, Gauge } from 'lucide-react';
 import { useSettings } from '@/lib/settings/store';
 import { db } from '@/lib/db/db';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/controls';
+import { Input, Segmented } from '@/components/ui/controls';
 import { SettingsCard, FieldRow, MonoNote, FeedbackLine } from '@/components/settings/SettingsCard';
+import {
+  getPreferredDifficultyDefault,
+  setPreferredDifficultyDefault,
+  type DifficultyPreference,
+} from '@/lib/lessons/difficulty';
+import { LESSON_DIFFICULTIES, LESSON_DIFFICULTY_LABELS } from '@/lib/domain/types';
 
 const SESSION_MIN = 6;
 const SESSION_MAX = 40;
@@ -46,6 +54,43 @@ export function StudyTab() {
       void update({ fspDesiredRetention: clamped });
     }
     setRetentionDraft(null);
+  };
+
+  // ---- WS5: new-lesson difficulty preference (db.meta, default 'auto') ----
+  // 'auto' = the AI decides the tier per lesson; a fixed tier is surfaced to
+  // the lesson-generation prompt builders (handoff — those are WS1's files).
+  const [difficultyPref, setDifficultyPref] = React.useState<DifficultyPreference | null>(null);
+  const [difficultyNote, setDifficultyNote] = React.useState<string | null>(null);
+  const [difficultyError, setDifficultyError] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    let alive = true;
+    getPreferredDifficultyDefault()
+      .then((v) => {
+        if (alive) setDifficultyPref(v);
+      })
+      .catch(() => {
+        if (alive) setDifficultyPref('auto'); // honest fallback — Auto is the default
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const changeDifficultyPref = async (v: DifficultyPreference) => {
+    setDifficultyError(null);
+    setDifficultyNote(null);
+    try {
+      await setPreferredDifficultyDefault(v);
+      setDifficultyPref(v);
+      setDifficultyNote(
+        v === 'auto'
+          ? 'The AI will pick the tier per lesson.'
+          : `New-lesson generation will ask the AI for ${LESSON_DIFFICULTY_LABELS[v]} difficulty.`,
+      );
+    } catch (err) {
+      setDifficultyError(err instanceof Error ? err.message : 'Failed to save the preference.');
+    }
   };
 
   // ---- onboarding reset ----
@@ -105,6 +150,40 @@ export function StudyTab() {
         </div>
       </SettingsCard>
 
+      <SettingsCard title="Lesson difficulty" label="Per lesson" badge={<Gauge size={14} className="text-ink-3" aria-hidden />}>
+        <div className="space-y-3">
+          <div className="min-w-0">
+            <Segmented
+              value={difficultyPref ?? 'auto'}
+              onChange={(v) => void changeDifficultyPref(v)}
+              size="sm"
+              options={[
+                { value: 'auto' as DifficultyPreference, label: 'Auto (AI Decides)', title: 'The AI picks the difficulty tier for each new lesson' },
+                ...LESSON_DIFFICULTIES.map((tier) => ({
+                  value: tier as DifficultyPreference,
+                  label: LESSON_DIFFICULTY_LABELS[tier],
+                  title: `Ask the AI for ${LESSON_DIFFICULTY_LABELS[tier]} difficulty on new lessons`,
+                })),
+              ]}
+            />
+          </div>
+          <p className="text-sm leading-relaxed text-ink-2">
+            Difficulty is chosen per lesson by the AI. Set a preference for new lessons, or adjust it any time inside the
+            lesson.
+          </p>
+          {difficultyPref && difficultyPref !== 'auto' ? (
+            <MonoNote>
+              stored as <span className="text-ink-2">prefs:defaultLessonDifficulty</span> — new-lesson prompts surface the
+              {` ${LESSON_DIFFICULTY_LABELS[difficultyPref]}`} tier; the live toggle inside each lesson always wins.
+            </MonoNote>
+          ) : null}
+          {difficultyNote ? <FeedbackLine tone="ok">{difficultyNote}</FeedbackLine> : null}
+          {difficultyError ? (
+            <FeedbackLine tone="error">Could not save — {difficultyError}. Nothing was changed — try again.</FeedbackLine>
+          ) : null}
+        </div>
+      </SettingsCard>
+
       <SettingsCard title="FSRS scheduler" label="Memory model">
         <div className="space-y-4">
           <FieldRow
@@ -149,13 +228,14 @@ export function StudyTab() {
         </div>
       </SettingsCard>
 
-      <SettingsCard title="Appearance" label="Theme">
+      <SettingsCard title="Appearance" label="Theme & Skin">
         <div className="flex items-start gap-3">
           <Palette size={16} className="mt-0.5 shrink-0 text-ink-3" aria-hidden />
           <p className="text-sm leading-relaxed text-ink-2">
-            Light “Xuan Paper” / Dark “Inkstone” / System — the theme toggle lives in the{' '}
-            <span className="text-ink">top utility bar</span>, next to the sync status. It is intentionally not duplicated
-            on this page.
+            Day 宣纸素笺 / Night 漆夜华灯 / System, the Sanctuary↔Classic design skin (设计), the 行图 Atlas ↔ 侧栏
+            Sidebar navigation, and the micro-pinyin mode all live in the{' '}
+            <span className="text-ink">Appearance 工坊 tab</span>. The quick theme toggle also stays in the top utility
+            bar.
           </p>
         </div>
       </SettingsCard>

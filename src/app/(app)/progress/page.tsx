@@ -13,7 +13,7 @@
  */
 import * as React from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Download, Loader2, ScanSearch, Sparkles, TrendingUp } from 'lucide-react';
+import { Download, Loader2, ScanSearch, Sparkles } from 'lucide-react';
 import { db } from '@/lib/db/db';
 import { dimensionStateCounts, importBaseline } from '@/lib/learner/model';
 import { dueCount } from '@/lib/fsrs/fsrs';
@@ -21,6 +21,7 @@ import { effectivenessSnapshot, markActivity, startStudy, stopStudy } from '@/li
 import { listAuditEvents } from '@/lib/audit/audit';
 import type { Dimension } from '@/lib/domain/types';
 import { Button } from '@/components/ui/button';
+import { HanziChrome } from '@/components/ui/HanziChrome';
 import { EmptyStateCard } from '@/components/ui/StateCards';
 import { DimensionMatrix, type MatrixCounts } from '@/components/progress/DimensionMatrix';
 import { OverrideDrawer } from '@/components/progress/OverrideDrawer';
@@ -29,6 +30,7 @@ import { DormancyPanel } from '@/components/progress/DormancyPanel';
 import { EventHistory } from '@/components/progress/EventHistory';
 import { EffectivenessPanel } from '@/components/progress/EffectivenessPanel';
 import { HskReadinessPanel } from '@/components/progress/HskReadinessPanel';
+import { ExclusionsPanel } from '@/components/settings/ExclusionsPanel';
 import { HskAssignmentAdvisor } from '@/components/aibridge/HskAssignmentAdvisor';
 import { Toaster, toast } from '@/components/notes/toast';
 
@@ -139,15 +141,21 @@ export default function ProgressPage() {
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6 xl:px-6">
-      <header className="flex flex-wrap items-baseline justify-between gap-3">
+      {/* v5.5 bilingual page title lockup — 考工记 / Progress Ledger */}
+      <header className="flex flex-wrap items-start justify-between gap-3 border-b border-hairline pb-5">
         <div className="min-w-0">
-          <div className="seal-label flex items-center gap-1.5 text-ink-3">
-            <TrendingUp size={13} className="text-cinnabar" /> Progress
+          <div
+            className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em]"
+            style={{ color: 'var(--accent-gold)' }}
+          >
+            Progress Ledger · 考工记
           </div>
-          <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-ink">Auditable Learner Model</h1>
-          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-ink-2">
-            Evidence-backed proficiency ledger across 11 recall and production dimensions. Every state transition is logged,
-            inspectable and correctable.
+          <div className="mt-2">
+            <HanziChrome hanzi="考工记" en="Progress Ledger" size={26} />
+          </div>
+          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-2">
+            The auditable learner model — an evidence-backed proficiency ledger across 11 recall and production dimensions.
+            Every state transition is logged, inspectable and correctable.
           </p>
         </div>
         <Button variant="outline" size="sm" disabled={exporting} onClick={exportModel} title="Exports items + last 500 audit events">
@@ -235,6 +243,9 @@ export default function ProgressPage() {
           <HskReadinessPanel />
 
           <EffectivenessPanel />
+
+          {/* WS4: do-not-reteach — the learner's editable exclusion preferences */}
+          <ExclusionsPanel />
 
           <div className="grid gap-4 xl:grid-cols-2">
             <FsrsPanel />

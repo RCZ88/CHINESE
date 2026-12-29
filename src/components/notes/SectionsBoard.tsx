@@ -37,7 +37,6 @@ export function SectionsBoard({
   onSelectNote,
   onNoteSaved,
   onSelectDocument,
-  onGenerateLessonFromNote,
 }: {
   query: string;
   tagFilter: string | null;
@@ -46,7 +45,6 @@ export function SectionsBoard({
   onNoteSaved: (id: string) => void;
   /** A textbook-passage chip was clicked — jump to the Imported Docs tab with that source. */
   onSelectDocument: (id: string) => void;
-  onGenerateLessonFromNote: (noteId: string) => void;
 }) {
   const [creatingSection, setCreatingSection] = React.useState(false);
   const [renamingId, setRenamingId] = React.useState<string | null>(null);
@@ -233,7 +231,6 @@ export function SectionsBoard({
                   notes={unsectionedNotes}
                   selectedNoteId={selectedNoteId}
                   onSelectNote={onSelectNote}
-                  onGenerateLessonFromNote={onGenerateLessonFromNote}
                 />
               )}
               {(sections ?? []).map((section) => {
@@ -247,7 +244,6 @@ export function SectionsBoard({
                     notes={inSection}
                     selectedNoteId={selectedNoteId}
                     onSelectNote={onSelectNote}
-                    onGenerateLessonFromNote={onGenerateLessonFromNote}
                   />
                 );
               })}
@@ -273,14 +269,12 @@ function NotesList({
   accent,
   selectedNoteId,
   onSelectNote,
-  onGenerateLessonFromNote,
 }: {
   label: string;
   notes: NoteRow[];
   accent?: string;
   selectedNoteId: string | null;
   onSelectNote: (id: string | null) => void;
-  onGenerateLessonFromNote: (noteId: string) => void;
 }) {
   return (
     <div className="flex flex-col gap-1">
@@ -303,15 +297,6 @@ function NotesList({
                   </span>
                 </button>
                 <span className="flex shrink-0 items-center gap-0.5">
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    onClick={() => onGenerateLessonFromNote(note.id)}
-                    title="Generate an AI lesson from this note"
-                    aria-label={`Generate AI lesson from ${note.title}`}
-                  >
-                    AI lesson
-                  </Button>
                   <button
                     onClick={() => {
                       void deleteNote(note.id).then(() => toast('Note deleted.', 'success'));

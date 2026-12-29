@@ -556,16 +556,20 @@ export type LessonSourceKind = 'offline-curriculum' | 'ai-generated' | 'manual-i
 /** What kind of entity a lesson record is (repair §3). */
 export type LessonKind = 'curriculum' | 'practice' | 'standalone';
 
-/** V4: a titled group of blocks inside a lesson (schemaVersion 2 rows).
- *  Sections nest up to depth 3; every block object also appears flattened in
- *  LessonRow.blocks so V1 consumers keep working unchanged. */
-export type LessonSectionNode = {
-  id: string;
-  title?: string;
-  summary?: string;
-  blocks: LessonBlock[];
-  /** nested subsections (max depth 3, enforced by the V2 schema) */
-  sections?: LessonSectionNode[];
+/**
+ * v5 difficulty tiers (Workstream 5). Chosen per lesson — by default the AI
+ * decides (`difficultySource: 'ai'`); the user can override it live inside the
+ * lesson runner and the exercise scaffolding adapts immediately.
+ */
+export type LessonDifficulty = 'foundational' | 'standard' | 'challenging' | 'stretch';
+
+export const LESSON_DIFFICULTIES: LessonDifficulty[] = ['foundational', 'standard', 'challenging', 'stretch'];
+
+export const LESSON_DIFFICULTY_LABELS: Record<LessonDifficulty, string> = {
+  foundational: 'Foundational',
+  standard: 'Standard',
+  challenging: 'Challenging',
+  stretch: 'Stretch',
 };
 
 export type LessonRow = {
@@ -586,17 +590,19 @@ export type LessonRow = {
   variationOf?: string;
   /** generation prompt contract version used to produce this lesson */
   promptVersion?: number;
+  /** v5 (WS5): difficulty tier — AI-decided by default, user-overridable per lesson */
+  difficulty?: LessonDifficulty;
+  /** v5 (WS5): who set the current difficulty tier */
+  difficultySource?: 'ai' | 'user';
+  /** v5 (WS2): the autonomous-bundle batch that created this lesson (1-click undo groups by it) */
+  batchId?: string;
+  /** v5 (WS2): free-text topology hint the AI may attach (e.g. "branch: shop-talk") */
+  networkHint?: string;
   objectives: string[];
   prerequisites: string[];
   targetVocab: { word: string; pinyin: string; meaning: string }[];
   grammarRefs: string[];
   blocks: LessonBlock[];
-  /** V4 (schemaVersion 2): structured sections — when present, the renderer
-   *  presents blocks grouped by section; `blocks` always holds the same block
-   *  objects flattened in order so every V1 consumer keeps working. */
-  sections?: LessonSectionNode[];
-  /** V4: the curriculum-section node this lesson is anchored to (db v8). */
-  sectionId?: string;
   createdAt: number;
   updatedAt: number;
   provenance?: {
@@ -638,7 +644,22 @@ export type SessionRow = {
 // ---------------------------------------------------------------------------
 
 export type AppSettings = {
-  theme: 'light' | 'dark' | 'system';
+  /**
+   * v5.5 polarity: 'day' (宣纸素笺, default) | 'night' (漆夜华灯) | 'system'.
+   * Legacy values 'light' | 'dark' from earlier builds migrate transparently
+   * (light→day, dark→night) inside the ThemeProvider.
+   */
+  theme: 'day' | 'night' | 'system' | 'light' | 'dark';
+  /**
+   * v5.5 design-system switch: 'sanctuary' = Pan-Chinese Sanctuary chrome
+   * (default), 'classic' = the traditional Stone-Paper studio UI. The user
+   * can flip between both at any time from 工坊 Settings or the top bar.
+   */
+  uiSkin?: 'sanctuary' | 'classic';
+  /** Architectural Atlas (行图) vs Classic Neo-Chinese Sidebar (侧栏). */
+  navMode?: 'atlas' | 'sidebar';
+  /** Micro-pinyin above every <HanziChrome />: always visible, or hover only. */
+  chromePinyinMode?: 'micro' | 'hover';
   sessionLength: number;
   aiSpendCapUsd: number;
   aiProviderBaseUrl?: string;
@@ -649,8 +670,6 @@ export type AppSettings = {
   dataPacksVersion?: string;
   onboardingDismissed?: boolean;
   onboardingBaselineImported?: boolean;
-  /** V4: learner preferences steering AI teaching behaviour (optional). */
-  tutor?: TutorPreferences;
 };
 
 export type MetaRow = {
@@ -763,6 +782,75 @@ export type SpeakingExerciseRow = {
   /** pristine AI output before user edits (preserved for reference/undo) */
   originalJson?: unknown;
   editedAt?: number;
+};
+
+// ---------------------------------------------------------------------------
+// V5 Relay Loop sessions (db v10) — hanzi.plan.v1 / hanzi.report.v1 protocol
+// ---------------------------------------------------------------------------
+
+/** One executed round: the verbatim plan received + the definitive report emitted. */
+export type RelayRoundLog = {
+  round: number;
+  /** full `hanzi.plan.v1` payload exactly as received (post-L0) */
+  plan: unknown;
+  /** full `hanzi.report.v1` payload exactly as emitted (uncompressed) */
+  report: unknown;
+  at: number;
+};
+
+/**
+ * A persistent relay session, keyed by `taskGroupId` — survives across rounds
+ * AND across AI chat handoffs. Carries the `$ref` alias map (so later rounds
+ * can reference entities created in earlier rounds), the step-hash index for
+ * L6 idempotence, and the full round log so `{"op":"report"}` always returns
+ * verbatim historical data.
+ */
+export type RelaySessionRow = {
+  id: string; // == taskGroupId
+  taskTitle: string;
+  status: 'active' | 'completed';
+  /** label of the AI chat currently driving this session (ChatGPT / Claude / …) */
+  activeChatLabel?: string;
+  /** last learner-context event id synced into the session snapshot */
+  lastSyncedEventId?: string;
+  /** `$alias` → resolved entity id, persisted across rounds of this taskGroupId */
+  refMap: Record<string, string>;
+  /** canonical step hash → round number that already executed it (L6) */
+  stepHashes: Record<string, number>;
+  /** full round history (plan + report, verbatim) */
+  rounds: RelayRoundLog[];
+  createdAt: number;
+  updatedAt: number;
+};
+
+// ---------------------------------------------------------------------------
+// V5.5 handwriting quantitative scoring ledger (db v10) — 书法台
+// ---------------------------------------------------------------------------
+
+/**
+ * One real scored writing attempt on the Handwriting desk (书法台). Written
+ * for EVERY finished attempt (free-draw, guided, from-memory) so the score
+ * breakdown (0–100%) and the Last-5 sparkline read real evidence — never
+ * synthesized numbers. Local-only; never leaves IndexedDB.
+ */
+export type HwAttemptRow = {
+  id: string; // ulid
+  /** the character attempted */
+  char: string;
+  /** epoch ms when the attempt finished */
+  timestamp: number;
+  /** 0–100 overall accuracy vs the reference glyph */
+  accuracyScore: number;
+  /** 0–100 stroke-order/direction fidelity */
+  orderScore: number;
+  /** 0–100 shape/proportion fidelity */
+  shapeScore: number;
+  /** wall-clock time spent on the attempt */
+  durationMs: number;
+  /** studio mode the attempt ran in */
+  mode: 'free' | 'guided' | 'memory';
+  /** number of strokes drawn (may differ from canonical count) */
+  strokes: number;
 };
 
 // ---------------------------------------------------------------------------
@@ -974,194 +1062,112 @@ export type PassageAnalysisRow = {
 };
 
 // ---------------------------------------------------------------------------
-// V4 — Intelligent learning environment (db v8): curriculum hierarchy,
-// knowledge graph, tutor plans, completion summaries, practice sessions.
-// All tables are ADDITIVE: every existing row keeps validating.
+// Lesson network graph (db v8) — curriculum nodes + typed lesson relations
 // ---------------------------------------------------------------------------
 
-/** The kind of entity a knowledge-graph edge endpoint refers to. */
-export type KnowledgeEntityType = 'character' | 'word' | 'grammar' | 'lesson' | 'chapter' | 'section';
-
-/** A stable reference to a knowledge-base entity. */
-export type KnowledgeEntityRef = {
-  type: KnowledgeEntityType;
-  key: string;
-};
-
-/** Persistent lesson-to-lesson relationships (db v8). */
-export type LessonRelationType =
-  | 'prerequisite'
-  | 'builds-on'
-  | 'continues'
-  | 'contrasts-with'
-  | 'explains'
-  | 'uses-vocabulary'
-  | 'teaches-grammar'
-  | 'example-of'
-  | 'related-to'
-  | 'review-of';
-
-export type LessonRelationRow = {
-  id: string; // uuid
-  fromLessonId: string;
-  toLessonId: string;
-  relation: LessonRelationType;
-  note?: string;
-  /** how the edge was created */
-  origin: 'ai' | 'manual' | 'system';
-  createdAt: number;
-};
-
 /**
- * Knowledge-graph edge between any two entities (db v8). Flat from/to fields
- * so Dexie can index both directions. `relation` is an open string from the
- * KNOWN_EDGE_RELATIONS registry (see lib/knowledge/relations.ts).
+ * A node in the learner's curriculum tree: track → chapter → section/milestone
+ * → branch. Lessons attach to nodes via `LessonRow.chapterId` (for catalogue
+ * chapters) or via `curriculumNodes.attachLessonIds`. AI bundles may create or
+ * reorganize nodes (`upsert_curriculum_nodes`).
  */
-export type KnowledgeEdgeRow = {
-  id: string; // uuid
-  fromType: KnowledgeEntityType;
-  fromKey: string;
-  toType: KnowledgeEntityType;
-  toKey: string;
-  relation: string;
-  note?: string;
-  origin: 'ai' | 'manual' | 'system';
-  createdAt: number;
-};
-
-/** One node of the persistent curriculum hierarchy (db v8):
- *  Learning Path → Track → Chapter → Section. Lessons attach via
- *  `chapterId` (existing) or `sectionId` (V4 additive field on LessonRow). */
-export type CurriculumNodeType = 'path' | 'track' | 'chapter' | 'section';
+export type CurriculumNodeKind = 'path' | 'track' | 'chapter' | 'section' | 'milestone' | 'branch';
 
 export type CurriculumNodeRow = {
   id: string;
-  nodeType: CurriculumNodeType;
-  /** null only for path nodes */
-  parentId: string | null;
-  /** legacy track key mirrored for chapters (hsk3, grammar-structures…) */
+  parentId?: string | null;
+  kind: CurriculumNodeKind;
+  title: string;
+  /** track label for grouping/zoning in the network view (e.g. "hsk3", "ai-path") */
   track?: string;
-  /** order within the parent */
-  number: number;
-  title: string;
-  summary?: string;
-  objectives?: string[];
-  wordCount?: number;
-  /** static curriculum / user-created / AI-generated — distinguishable origins */
-  origin: 'catalogue' | 'user' | 'ai';
+  /** order within the parent node */
+  order?: number;
+  /** lessons attached directly to this node */
+  attachLessonIds?: string[];
   createdAt: number;
   updatedAt: number;
 };
 
-/** Structured lesson-completion summary — the compact continuity record
- *  future AI packets consume (detailed attempts stay in db.attempts). */
-export type LessonCompletionSummaryRow = {
-  /** == lessonId (one summary per lesson, upserted) */
-  lessonId: string;
-  lessonTitle: string;
-  generatedAt: number;
-  conceptsIntroduced: string[];
-  wordsEncountered: string[];
-  wordsDemonstrated: string[];
-  structuresPractised: string[];
-  exerciseStats: {
-    total: number;
-    correct: number;
-    byDimension: Record<string, { total: number; correct: number }>;
-  };
-  errors: {
-    exerciseId: string;
-    prompt: string;
-    response: string;
-    expected: string;
-    kind: string;
-  }[];
-  unresolved?: string[];
-  recommendedNextSteps: string[];
-  /** one-paragraph narrative for compact packets */
-  narrative: string;
+/** Directed edge kinds between lessons (AI-authored network topology). */
+export const LESSON_RELATION_TYPES = [
+  'prerequisite',
+  'continuation',
+  'deepens',
+  'contrasts',
+  'branch',
+  'related',
+] as const;
+export type LessonRelationType = (typeof LESSON_RELATION_TYPES)[number];
+
+export const LESSON_RELATION_LABELS: Record<LessonRelationType, string> = {
+  prerequisite: 'Prerequisite',
+  continuation: 'Continues',
+  deepens: 'Deepens',
+  contrasts: 'Contrasts',
+  branch: 'Branches to',
+  related: 'Related',
 };
 
-/** Status lifecycle of an interpreted tutor request (db v8). */
-export type TutorPlanStatus =
-  | 'interpreted'
-  | 'answered'
-  | 'saved-lesson'
-  | 'saved-note'
-  | 'saved-practice'
-  | 'discarded'
-  | 'error';
-
-/** A persisted AI/learner request interpretation + learning plan (db v8). */
-export type TutorPlanRow = {
-  id: string; // uuid
-  requestText: string;
-  intent: string;
-  teachingMode?: string;
-  /** validated TutorPlan JSON (lib/planner/types.ts) */
-  plan: unknown;
-  status: TutorPlanStatus;
-  /** what the plan produced, once materialized */
-  responseRef?: { kind: 'lesson' | 'note' | 'practice' | 'knowledge'; id: string };
+export type LessonRelationRow = {
+  id: string;
+  fromLessonId: string;
+  toLessonId: string;
+  relationType: LessonRelationType;
+  /** the autonomous bundle that created this edge (undo grouping) */
+  batchId?: string;
+  note?: string;
   createdAt: number;
-  updatedAt: number;
 };
 
-/** Targeted-practice session kinds launchable independently of the path. */
-export type PracticeKind =
-  | 'weak-vocab'
-  | 'mistakes'
-  | 'tones'
-  | 'grammar'
-  | 'mixed-review'
-  | 'production'
-  | 'listening'
-  | 'reading'
-  | 'handwriting';
+// ---------------------------------------------------------------------------
+// AI chat session registry (db v9) — Workstream 3
+// ---------------------------------------------------------------------------
 
-/** A user-started targeted practice session (db v8) — results stay linked to
- *  the concepts they exercised, wherever it was launched from. */
-export type PracticeSessionRow = {
-  id: string; // uuid
-  kind: PracticeKind;
-  title: string;
-  config: {
-    length: number;
-    /** learner-item / structure keys this session focuses on */
-    focusKeys?: string[];
-    dimension?: string;
-    track?: string;
-    lessonId?: string;
-  };
-  results: {
-    itemId?: string;
-    key?: string;
-    exerciseId?: string;
-    correct: boolean;
-    at: number;
-    dimension?: string;
-  }[];
-  startedAt: number;
-  endedAt?: number;
-  completed: boolean;
-  /** where this practice was launched from */
-  origin?: { kind: 'inspector' | 'tutor' | 'review' | 'curriculum'; key?: string };
+export type AiChatProviderLabel = 'ChatGPT' | 'Claude' | 'Gemini' | 'Local' | 'MCP' | 'Other';
+
+export type AiChatSessionRow = {
+  id: string;
+  name: string;
+  providerLabel: AiChatProviderLabel;
+  /** the active chat profile every prompt compiles against */
+  isActive: boolean;
+  /** true once the chat received the full transfer briefing (lean mode unlocked) */
+  isInitialized: boolean;
+  lastSyncedAt?: number;
+  /** last event id included in the last synced briefing — lean prompts send only the delta since */
+  lastSyncedEventId?: string;
+  /** lesson ids the chat already knows about (avoids re-sending topology) */
+  lastSyncedLessonIds?: string[];
+  createdAt: number;
+  notes?: string;
 };
 
-/** Learner preferences that steer AI teaching behaviour (stored on the
- *  settings row under `tutor`, db v8 — fully optional/backwards compatible). */
-export type TutorPreferences = {
-  explanationLanguage: 'en' | 'zh' | 'mixed';
-  /** 0 = English explanations dominate, 1 = Chinese explanations dominate */
-  chineseToEnglishRatio: number;
-  pinyinVisibility: 'always' | 'new-only' | 'hover' | 'never';
-  /** show character-component breakdowns by default */
-  charBreakdown: boolean;
-  newVocabDensity: 'low' | 'medium' | 'high';
-  exerciseDifficulty: 'gentle' | 'balanced' | 'challenging';
-  exampleDomain: 'everyday' | 'technical' | 'mixed';
-  explanationDepth: 'concise' | 'standard' | 'deep';
-  pronunciationEmphasis: boolean;
-  responseLength: 'short' | 'medium' | 'long';
-  preferredModalities: string[];
+// ---------------------------------------------------------------------------
+// Do-not-reteach exclusion config (db v9) — Workstream 4
+// ---------------------------------------------------------------------------
+
+export type ExclusionKind = 'word' | 'grammar' | 'topic';
+
+export type ExclusionItem = {
+  id: string;
+  /** the word, grammar pattern or topic key to skip */
+  key: string;
+  kind: ExclusionKind;
+  /** per-item toggle without deleting */
+  enabled: boolean;
+  addedBy: 'user' | 'ai';
+  reason?: string;
+  addedAt: number;
 };
+
+export type ExclusionConfig = {
+  /** master ON/OFF — when OFF, prompts explicitly permit reteaching and send an empty list */
+  enabled: boolean;
+  /** auto-add mastered learnerItems to the effective exclusion list (default true) */
+  autoIncludeMastered: boolean;
+  items: ExclusionItem[];
+};
+
+export const EXCLUSION_CONFIG_KEY = 'do-not-reteach';
+
+export type ExclusionConfigRow = ExclusionConfig & { key: string };

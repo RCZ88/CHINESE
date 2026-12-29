@@ -21,7 +21,7 @@
  */
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
-import { Check, ClipboardPaste, Copy, Sparkles, X } from 'lucide-react';
+import { Check, ClipboardPaste, Copy, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { SectionLabel } from '@/components/ui/controls';
 import { cn } from '@/lib/utils';
@@ -264,7 +264,7 @@ export function NotesAiPanel({ open, request, onClose }: { open: boolean; reques
                       onClose();
                     }}
                   >
-                    <Sparkles size={13} /> Open in shared AI Bridge
+                    Open in shared AI Bridge
                   </Button>
                 )}
               </div>

@@ -16,6 +16,7 @@
  */
 import { db } from '../db/db';
 import { readinessForTrack } from '../hsk/tracks';
+import { effectiveExclusions } from '../exclusions/store';
 import type { HskTrack, LessonRow, NoteRow } from '../domain/types';
 import type { LearnerContextPacket } from './types';
 
@@ -87,29 +88,25 @@ async function recentMistakesFromDb(limit = MISTAKE_LIMIT): Promise<NonNullable<
 }
 
 /**
- * The learner's already-known/mastered grammar structures — the DO-NOT-RETEACH
- * exclusion list: grammar-type learner items with evidence PLUS the grammarRefs
- * of every stored lesson (what has actually been taught).
+ * The learner's do-not-reteach grammar exclusion list — EXCLUSION-STORE-DRIVEN
+ * (v5 WS-4): enabled custom grammar items PLUS the auto-included mastered
+ * grammar learner items, deduped and capped. When the master switch is OFF
+ * the list is empty and prompts explicitly permit reteaching.
+ *
+ * v4 defect REMOVED: grammarRefs of the 12 most recent lessons are NO LONGER
+ * auto-excluded — a lesson being *taught once* is not evidence of mastery,
+ * and that heuristic starved the AI of legitimate objectives. Anti-duplication
+ * against taught content is handled by priorLessonSummaries instead.
  */
 async function masteredGrammarFromDb(limit = GRAMMAR_LIMIT): Promise<string[]> {
-  const out: string[] = [];
   try {
-    const items = await db.learnerItems.where('type').equals('grammar').toArray();
-    for (const i of items) {
-      const s = i.dimensions.overall?.state;
-      if (s === 'mastered' || s === 'familiar') out.push(i.key);
-    }
+    const state = await effectiveExclusions();
+    if (!state.enabled) return [];
+    const customGrammar = state.items.filter((i) => i.kind === 'grammar').map((i) => i.key);
+    return [...new Set([...customGrammar, ...state.autoMastered])].slice(0, limit);
   } catch {
-    // grammar items unavailable — fall through to lesson-derived structures
+    return [];
   }
-  try {
-    const lessons = await db.lessons.toArray();
-    const recent = lessons.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 12);
-    for (const l of recent) out.push(...(l.grammarRefs ?? []));
-  } catch {
-    // lessons unavailable — keep the learner-item structures only
-  }
-  return [...new Set(out)].slice(0, limit);
 }
 
 /** Prior lesson titles + target words so the model does not regenerate equivalents. */
@@ -304,25 +301,85 @@ export async function buildNoteLessonPacket(opts: PacketOpts & { documentId?: st
   };
 }
 
-/** tutor-plan (V4 planner pass) — interpret a raw learner request into a
- *  TutorPlan. Known vocab + weak items + mastered grammar + recent lesson
- *  titles reuse the bounded helpers above so the interpreter (provider or
- *  manual) sees exactly what the lesson prompt would see. */
-export async function buildTutorPlanPacket(request: string, opts: PacketOpts = {}): Promise<LearnerContextPacket> {
-  const [level, knownVocab, weakItems, masteredGrammar, priorLessonSummaries] = await Promise.all([
-    levelFromDb(opts.level),
-    knownVocabFromDb(),
-    weakItemsFromDb(),
-    masteredGrammarFromDb(),
-    priorLessonSummariesFromDb(),
-  ]);
+// ---------------------------------------------------------------------------
+// v5 — lesson network topology + the autonomy packet
+// ---------------------------------------------------------------------------
+
+/**
+ * The compact CURRENT LESSON NETWORK TOPOLOGY (v5 WS-2/3): every lesson row
+ * (id, title, level, difficulty, source, completion % — most recently updated
+ * first, capped at 60) plus every lessonRelations edge, so the AI links onto
+ * existing nodes instead of duplicating them. Shared by the Master Transfer
+ * Briefing (chat-sessions.ts) and compileFullAutonomyPrompt's networkTopology
+ * param. Reads only the local db — client-side.
+ */
+export async function computeNetworkTopology(): Promise<string> {
+  let lines: string[] = [];
+  try {
+    const [allLessons, relations] = await Promise.all([db.lessons.toArray(), db.lessonRelations.toArray()]);
+    const lessons = allLessons.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 60);
+    const progressRows = await db.lessonProgress.toArray();
+    const progressByLesson = new Map(progressRows.map((p) => [p.lessonId, p]));
+    lines.push(`Lessons (${lessons.length}${allLessons.length > 60 ? ` of ${allLessons.length}, most recent 60 shown` : ''}):`);
+    for (const l of lessons) {
+      const p = progressByLesson.get(l.id);
+      const pct = p
+        ? p.completed
+          ? 100
+          : l.blocks?.length
+            ? Math.round(((p.completedBlockIds?.length ?? 0) / l.blocks.length) * 100)
+            : 0
+        : 0;
+      lines.push(
+        `- ${l.id} "${l.title}" · ${l.level}${l.difficulty ? ` · ${l.difficulty}` : ''} · ${l.source} · ${pct}% complete`,
+      );
+    }
+    if (relations.length) {
+      lines.push(`Edges (${relations.length}):`);
+      for (const r of relations.slice(0, 120)) {
+        lines.push(`- ${r.fromLessonId} —(${r.relationType})→ ${r.toLessonId}${r.note ? ` · ${r.note}` : ''}`);
+      }
+    } else {
+      lines.push('Edges: none yet — this is a fresh network; you decide the first topology.');
+    }
+  } catch {
+    lines = ['(lesson network unavailable — could not read the local lesson database)'];
+  }
+  return lines.join('\n');
+}
+
+/**
+ * The AUTONOMY packet (v5 WS-2): like buildLessonPacket but decision-free —
+ * no forced difficulty/focus guidance (the AI decides everything), a wider
+ * prior-lesson window (cap 12) for anti-duplication, HSK readiness, and the
+ * full lesson network topology so the AI can link onto existing nodes.
+ * Returns the packet plus `networkTopology` as a separate field (the type in
+ * ./types is lead-owned; the prompt compilers take topology as its own arg).
+ */
+export async function buildAutonomyPacket(
+  opts: PacketOpts = {},
+): Promise<LearnerContextPacket & { networkTopology: string }> {
+  const [level, knownVocab, weakItems, recentMistakes, masteredGrammar, priorLessonSummaries, hskReadiness, networkTopology] =
+    await Promise.all([
+      levelFromDb(opts.level),
+      knownVocabFromDb(),
+      weakItemsFromDb(),
+      recentMistakesFromDb(),
+      masteredGrammarFromDb(),
+      priorLessonSummariesFromDb(12),
+      hskReadinessLine('3'),
+      computeNetworkTopology(),
+    ]);
   return {
     version: 2,
     level,
     knownVocab,
     weakItems,
+    recentMistakes,
     masteredGrammar,
     priorLessonSummaries,
-    focus: opts.focus ?? `Interpret the raw learner request below into a TutorPlan: "${request.slice(0, 200)}"`,
+    hskReadiness,
+    focus: opts.focus,
+    networkTopology,
   };
 }

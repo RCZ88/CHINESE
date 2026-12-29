@@ -5,19 +5,20 @@
  * named custom groups (e.g. "Particle 着 examples", "Confusing tone-3 words",
  * "Connectors for speaking") with manual item management — add (char / word /
  * structure + personal memory note), reorder, move between groups, remove —
- * plus per-group actions:
- *  - "Practice in Review" — queueGroupForReview (lib/notes/clips) ensures every
- *    word/character item has an FSRS review card (idempotent) and routes to
- *    /review; the documented sessionStorage hand-off (PRACTICE_GROUP_KEY in
- *    the lib) is available for when /review grows group-scoped sessions.
- *  - "Generate AI Lesson" — hands the group to the notes AI panel (page-owned).
+ * plus the per-group "Practice in Review" action: queueGroupForReview
+ * (lib/notes/clips) ensures every word/character item has an FSRS review card
+ * (idempotent) and routes to /review; the documented sessionStorage hand-off
+ * (PRACTICE_GROUP_KEY in the lib) is available for when /review grows
+ * group-scoped sessions.
+ * v5.5 Quiet AI: no per-group AI buttons — the notes AI drawer opens only
+ * from the single 整理 quiet link on the Overview tab.
  * All writes go through @/lib/notes/clips (transactions included there).
  */
 import * as React from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ArrowDown, ArrowUp, BookOpenCheck, FolderPlus, GraduationCap, Layers, Pencil, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, BookOpenCheck, FolderPlus, Layers, Pencil, Trash2, X } from 'lucide-react';
 import { db } from '@/lib/db/db';
 import { Button } from '@/components/ui/button';
 import { Input, SectionLabel } from '@/components/ui/controls';
@@ -56,13 +57,7 @@ const ENTITY_LABEL: Record<VocabGroupItem['entityType'], string> = {
   structure: 'struct',
 };
 
-export function GroupsBoard({
-  query,
-  onGenerateLesson,
-}: {
-  query: string;
-  onGenerateLesson: (groupId: string, groupName: string) => void;
-}) {
+export function GroupsBoard({ query }: { query: string }) {
   const router = useRouter();
   const [creating, setCreating] = React.useState(false);
   const [busyGroup, setBusyGroup] = React.useState<string | null>(null);
@@ -145,7 +140,6 @@ export function GroupsBoard({
                 allGroups={groups ?? []}
                 busy={busyGroup === group.id}
                 onPractice={() => void practiceGroup(group)}
-                onGenerateLesson={() => onGenerateLesson(group.id, group.name)}
               />
             </li>
           ))}
@@ -256,14 +250,12 @@ function GroupCard({
   allGroups,
   busy,
   onPractice,
-  onGenerateLesson,
 }: {
   group: VocabGroupRow;
   sections: NoteSectionRow[];
   allGroups: VocabGroupRow[];
   busy: boolean;
   onPractice: () => void;
-  onGenerateLesson: () => void;
 }) {
   const [renaming, setRenaming] = React.useState(false);
   const [nameDraft, setNameDraft] = React.useState(group.name);
@@ -338,9 +330,6 @@ function GroupCard({
         <div className="flex flex-wrap items-center gap-1.5">
           <Button variant="outline" size="xs" disabled={busy || group.items.length === 0} onClick={onPractice} title="Ensure every word/char item has an FSRS card, then open /review">
             <BookOpenCheck size={12} /> Practice in Review
-          </Button>
-          <Button variant="primary" size="xs" disabled={busy} onClick={onGenerateLesson} title="Open the notes AI panel with this group packed">
-            <GraduationCap size={12} /> AI lesson
           </Button>
         </div>
       </header>

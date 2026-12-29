@@ -36,7 +36,7 @@ import { lookupWord } from '@/lib/dictionary/dictionary';
 import { buildLessonPacket, buildHskAssignmentPacket } from '@/lib/aibridge/packets';
 import { compileBridgePrompt, parseTaskArtifact } from '@/lib/aibridge/tasks';
 import { stageValidated, applyChangeset } from '@/lib/aibridge/bridge';
-import { saveLessonArtifact, validateLessonArtifactAny, extractJsonCandidate, friendlyIssues, buildFixJsonPrompt } from '@/lib/lessons/save';
+import { saveLessonArtifact, extractJsonCandidate, friendlyIssues, buildFixJsonPrompt } from '@/lib/lessons/save';
 import { validateLessonArtifact, validateLesson } from '@/lib/lessons/schema';
 import type { AiTaskType, LearnerContextPacket } from '@/lib/aibridge/types';
 import type { LessonRow } from '@/lib/domain/types';
@@ -45,6 +45,7 @@ import { Input, Textarea, SectionLabel, Segmented } from '@/components/ui/contro
 import { EmptyStateCard, ProviderStatusBanner } from '@/components/ui/StateCards';
 import { SealBadge } from '@/components/ui/SealBadge';
 import { StatChip, copyText, useToast } from '@/components/learn/toast';
+import { ExclusionsPanel } from '@/components/settings/ExclusionsPanel';
 import { LessonDraftEditor } from '@/components/learn/LessonDraftEditor';
 import { BlockRenderer } from '@/components/learn/blocks/BlockRenderer';
 
@@ -53,7 +54,7 @@ import { BlockRenderer } from '@/components/learn/blocks/BlockRenderer';
 // ---------------------------------------------------------------------------
 
 export type AiStudioPrefill = {
-  task?: 'lesson' | 'lesson-v2' | 'hsk-assignment';
+  task?: 'lesson' | 'hsk-assignment';
   focus?: string;
   structures?: string[];
   vocabulary?: string[];
@@ -636,7 +637,7 @@ function SummaryRow({ label, value }: { label: string; value: React.ReactNode })
 // The studio
 // ---------------------------------------------------------------------------
 
-type StudioTask = 'lesson' | 'lesson-v2' | 'hsk-assignment';
+type StudioTask = 'lesson' | 'hsk-assignment';
 
 type ModeBError =
   | { kind: 'no-key' }
@@ -648,9 +649,7 @@ export function AiStudio({ onSwitchToManual, prefill }: { onSwitchToManual: () =
   const spendCap = settings?.aiSpendCapUsd ?? 10;
 
   // generator inputs (prefill-aware — the /learn?prefill= contract)
-  const [studioTask, setStudioTask] = React.useState<StudioTask>(
-    prefill?.task === 'hsk-assignment' ? 'hsk-assignment' : prefill?.task === 'lesson-v2' ? 'lesson-v2' : 'lesson',
-  );
+  const [studioTask, setStudioTask] = React.useState<StudioTask>(prefill?.task === 'hsk-assignment' ? 'hsk-assignment' : 'lesson');
   const [level, setLevel] = React.useState('HSK 3');
   const [focus, setFocus] = React.useState(prefill?.focus ?? '');
   const [structuresText, setStructuresText] = React.useState((prefill?.structures ?? []).join(', '));
@@ -698,7 +697,7 @@ export function AiStudio({ onSwitchToManual, prefill }: { onSwitchToManual: () =
         const opts = { level: level.trim() || undefined, focus: focus.trim() || undefined };
         const structures = splitList(structuresText);
         try {
-          if (studioTask === 'lesson' || studioTask === 'lesson-v2') {
+          if (studioTask === 'lesson') {
             setPacket(await buildLessonPacket(opts, { grammarTargets: structures.length ? structures : undefined }));
           } else {
             const p = await buildHskAssignmentPacket(opts);
@@ -727,9 +726,7 @@ export function AiStudio({ onSwitchToManual, prefill }: { onSwitchToManual: () =
       intent:
         studioTask === 'lesson'
           ? 'Generate the next structure-first lesson'
-          : studioTask === 'lesson-v2'
-            ? 'Generate a flexible-content lesson: sections + concept-chosen block kinds'
-            : 'Decide the learner\u2019s next exact HSK study step and justify it from readiness evidence',
+          : 'Decide the learner\u2019s next exact HSK study step and justify it from readiness evidence',
       context: packet,
       params,
     });
@@ -739,11 +736,11 @@ export function AiStudio({ onSwitchToManual, prefill }: { onSwitchToManual: () =
   const extracted = React.useMemo(() => (pasted.trim() ? extractJsonCandidate(pasted) : null), [pasted]);
 
   const lessonVerdict = React.useMemo(
-    () => (studioTask !== 'hsk-assignment' && extracted ? validateLessonArtifactAny(extracted.json) : null),
+    () => (studioTask === 'lesson' && extracted ? validateLessonArtifact(extracted.json) : null),
     [studioTask, extracted],
   );
   const taskVerdict = React.useMemo(
-    () => (studioTask === 'hsk-assignment' && extracted ? parseTaskArtifact(studioTask, extracted.json) : null),
+    () => (studioTask !== 'lesson' && extracted ? parseTaskArtifact(studioTask, extracted.json) : null),
     [studioTask, extracted],
   );
 
@@ -896,8 +893,7 @@ export function AiStudio({ onSwitchToManual, prefill }: { onSwitchToManual: () =
           onChange={(v) => setStudioTask(v)}
           size="sm"
           options={[
-            { value: 'lesson' as StudioTask, label: 'Lesson (V1)', title: 'The original fixed-structure lesson contract (copy → paste → preview → save)' },
-            { value: 'lesson-v2' as StudioTask, label: 'Lesson V2', title: 'Flexible-content lesson: sections + concept-chosen block kinds (comparisons, trees, tone contours, galleries…)' },
+            { value: 'lesson' as StudioTask, label: 'Lesson generator', title: 'A full structure-first lesson (copy → paste → preview → save)' },
             { value: 'hsk-assignment' as StudioTask, label: 'HSK next-step', title: 'What to study next, justified from readiness evidence' },
           ]}
         />
@@ -964,17 +960,16 @@ export function AiStudio({ onSwitchToManual, prefill }: { onSwitchToManual: () =
                 <span className="micro-label mr-1 text-ink-3">HSK readiness</span> {packet.hskReadiness}
               </p>
             ) : null}
-            <div>
-              <span className="micro-label text-ink-3">DO-NOT-RETEACH — excluded known structures</span>
-              <div className="mt-1 flex flex-wrap gap-1.5">
-                {packet.masteredGrammar?.length ? (
-                  packet.masteredGrammar.slice(0, 24).map((g, i) => (
-                    <span key={i} className="hl-frame">{g}</span>
-                  ))
-                ) : (
-                  <span className="text-[11px] text-ink-3">no mastered structures recorded yet — the AI picks the most useful next structure</span>
-                )}
+            {/* v5 Workstream 4: the DO-NOT-RETEACH list is no longer a static
+                read-only strip — the interactive, editable, toggleable control
+                (master switch, per-item chips, add input, AI badges) lives in
+                the SAME place the AI reads it from. */}
+            <div className="rounded-card border border-hairline bg-inspector p-2.5">
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <span className="micro-label text-ink-3">DO-NOT-RETEACH — customize what the AI never re-teaches</span>
+                <span className="font-mono text-[10px] text-ink-3">{packet.masteredGrammar?.length ?? 0} auto items</span>
               </div>
+              <ExclusionsPanel compact />
             </div>
             {packet.focus ? (
               <p className="text-[12px] leading-relaxed text-ink-2">
@@ -1131,7 +1126,7 @@ export function AiStudio({ onSwitchToManual, prefill }: { onSwitchToManual: () =
               </p>
             </EmptyStateCard>
           </div>
-        ) : studioTask !== 'hsk-assignment' && lessonVerdict?.ok ? (
+        ) : studioTask === 'lesson' && lessonVerdict?.ok ? (
           <StudioLessonPreview
             key={artifactKey}
             base={lessonVerdict.lesson as unknown as LessonRow}

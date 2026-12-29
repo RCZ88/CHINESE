@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * ReaderWorkspace — Intelligent Reader (62/38 split).
+ * ReaderWorkspace — Intelligent Reader 阅卷 (62/38 split).
  *
  * Left (62%): two-row toolbar (passage library header + reader controls) and
  * the .hanzi-reader passage canvas — every token a ruby button colored by
@@ -9,38 +9,35 @@
  * boundaries (merge/split, persisted + event-logged) and tier-honest sentence
  * translations.
  * Right (38%): DockedInspector hosting the shared WordInspector for the
- * selected token (bottom sheet <1024px).
+ * selected token (bottom sheet <1024px). v5.5 Quiet AI: the ONE 深究 · Deep
+ * Dive plum link lives at the bottom of that inspector; a persisted AI
+ * passage analysis (translations / structure highlights / vocab notes)
+ * renders from db when one exists — new exchanges run through the top-bar AI
+ * Copilot / AI Bridge, never loud toolbar buttons.
  */
 import * as React from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { BookMarked, ChevronDown, Plus, Sparkles, TriangleAlert } from 'lucide-react';
-import { db, getSetting } from '@/lib/db/db';
+import { BookMarked, ChevronDown, Plus, TriangleAlert } from 'lucide-react';
+import { db } from '@/lib/db/db';
 import { analyzePassage, mergeTokens, splitToken } from '@/lib/analysis/analyze';
 import { ensureIndex } from '@/lib/dictionary/dictionary';
-import { serverProviders, type ProviderStatus } from '@/lib/providers/registry';
 import { logEvents } from '@/lib/events/events';
-import { buildPassageAnalysisPacket } from '@/lib/aibridge/packets';
-import type { LearnerContextPacket } from '@/lib/aibridge/types';
-import type { PassageAnalysisArtifact } from '@/components/aibridge/stores';
-import { getPassageAnalysis, savePassageAnalysis } from '@/components/aibridge/stores';
-import { ManualTaskPanel } from '@/components/aibridge/ManualTaskPanel';
+import { getPassageAnalysis } from '@/components/aibridge/stores';
 import { learnPrefillHrefFrom } from '@/components/aibridge/prefill';
 import {
   computeStructureSpans,
   matchTranslations,
   notableVocabulary,
-  sanitizePassageAnalysis,
   type StructureSpanIndex,
 } from '@/components/reader/passageAnalysis';
 import type { SegToken } from '@/lib/segmentation/segment';
-import type { LessonRow, PassageAnalysisPayload, PassageRow, PassageSegment } from '@/lib/domain/types';
+import type { PassageAnalysisPayload, PassageRow, PassageSegment } from '@/lib/domain/types';
 import { Button } from '@/components/ui/button';
 import { Segmented, Toggle } from '@/components/ui/controls';
 import { SealBadge } from '@/components/ui/SealBadge';
 import { DockedInspector } from '@/components/ui/DockedInspector';
-import { EmptyStateCard, OfflineBanner, ProviderStatusBanner } from '@/components/ui/StateCards';
+import { EmptyStateCard } from '@/components/ui/StateCards';
 import { WordInspector } from '@/components/inspector/WordInspector';
 import { PassageComposer } from '@/components/reader/PassageComposer';
 import { PassageSwitcher } from '@/components/reader/PassageSwitcher';
@@ -49,21 +46,10 @@ import { enrichPassage, type PinyinMode, type ReaderAnalysis, type ReaderToken }
 import { recordWordSightingSafe } from '@/components/reader/learnerCompat';
 import { cn } from '@/lib/utils';
 
-type GenState = { status: 'idle' | 'loading' | 'unavailable' | 'error'; message?: string; aiStatus?: ProviderStatus };
-
 /** Destructive-op failure (delete passage / boundary edit) — args only, so Retry re-runs against live state. */
 type OpError =
   | { kind: 'delete'; id: string; message: string }
   | { kind: 'boundary'; si: number; ti: number; op: 'merge' | 'split'; message: string };
-
-const FALLBACK_AI_STATUS: ProviderStatus = {
-  kind: 'ai',
-  id: 'ai-server',
-  name: 'AI generation (server adapter)',
-  available: false,
-  detail: 'No AI provider key configured on the server.',
-  requires: 'server-key',
-};
 
 export function ReaderWorkspace() {
   const router = useRouter();
@@ -119,29 +105,10 @@ export function ReaderWorkspace() {
     toastTimer.current = window.setTimeout(() => setToastMsg(null), 2600);
   }, []);
 
-  // AI lesson generation state
-  const [gen, setGen] = React.useState<GenState>({ status: 'idle' });
-
-  // ---- WS4: AI Passage Mode --------------------------------------------------
-  // (a) the exchange panel + its learner-context packet (built when opened)
-  const [aiPanelOpen, setAiPanelOpen] = React.useState(false);
-  const [aiPacket, setAiPacket] = React.useState<LearnerContextPacket | null>(null);
-  React.useEffect(() => {
-    if (!aiPanelOpen || !passageId) return;
-    let alive = true;
-    buildPassageAnalysisPacket(passageId)
-      .then((p) => {
-        if (alive) setAiPacket(p);
-      })
-      .catch(() => {
-        if (alive) setAiPacket({ version: 2 });
-      });
-    return () => {
-      alive = false;
-    };
-  }, [aiPanelOpen, passageId]);
-
-  // (b) the persisted analysis row for the CURRENT passage (live)
+  // persisted AI passage analysis for the CURRENT passage (live). v5.5 Quiet
+  // AI: the reader only RENDERS a persisted analysis (translations, structure
+  // highlights, vocab notes) — new exchanges run through the top-bar AI
+  // Copilot / AI Bridge, never from loud toolbar buttons.
   const analysisRow = useLiveQuery(
     () => (passageId ? getPassageAnalysis(passageId) : undefined),
     [passageId],
@@ -149,7 +116,7 @@ export function ReaderWorkspace() {
   const aiAnalysis: PassageAnalysisPayload | null = analysisRow?.payload ?? null;
   const [aiShow, setAiShow] = React.useState(true);
 
-  // (c) resolve the artifact onto the canvas: token structure coverage + per-sentence translations
+  // resolve the persisted artifact onto the canvas: token structure coverage + per-sentence translations
   const structureIndex: StructureSpanIndex | null = React.useMemo(() => {
     if (!aiAnalysis || !passage || !analysis) return null;
     return computeStructureSpans(passage.text, analysis.sentences, aiAnalysis);
@@ -158,23 +125,6 @@ export function ReaderWorkspace() {
     if (!aiAnalysis || !analysis) return null;
     return matchTranslations(analysis.sentences, aiAnalysis.sentenceTranslations);
   }, [aiAnalysis, analysis]);
-
-  /** Persist the validated artifact (sanitized against THIS passage) — replaces the row. */
-  async function applyAiAnalysis(artifact: PassageAnalysisArtifact) {
-    if (!passage || !analysis) return;
-    try {
-      const { payload, warnings } = sanitizePassageAnalysis(artifact, passage.text, analysis.sentences);
-      await savePassageAnalysis(passage.id, payload);
-      setAiPanelOpen(false);
-      toast(
-        warnings.length
-          ? `AI analysis saved — ${warnings.length} item(s) dropped as off-passage`
-          : 'AI passage analysis saved — translations, structure highlights and vocab notes are live',
-      );
-    } catch (e) {
-      toast(`Saving the AI analysis failed — ${e instanceof Error ? e.message : String(e)}. The artifact was not persisted.`);
-    }
-  }
 
   /** 1-click "Turn This Passage Into a Structure Lesson" → /learn?prefill=… (agent E consumes it). */
   function turnPassageIntoLesson() {
@@ -376,67 +326,6 @@ export function ReaderWorkspace() {
     else void boundaryOp(opError.si, opError.ti, opError.op);
   }
 
-  /** Generate a lesson from the current passage via the server AI adapter. */
-  async function generateLesson() {
-    if (!passage || !analysis) return;
-    setGen({ status: 'loading' });
-    const hskVals: number[] = [];
-    const knownVocab: string[] = [];
-    const seen = new Set<string>();
-    for (const s of analysis.sentences) {
-      for (const t of s.tokens) {
-        if (t.isPunct || !t.text.trim() || seen.has(t.text)) continue;
-        seen.add(t.text);
-        const h = t.dictionary?.h ?? t.dictionary?.r.find((r) => r.h)?.h;
-        if (h) hskVals.push(h);
-        if (t.learnerState === 'mastered' || t.learnerState === 'familiar' || t.learnerState === 'dormant') knownVocab.push(t.text);
-      }
-    }
-    hskVals.sort((a, b) => a - b);
-    const level = hskVals.length ? `HSK ${hskVals[Math.floor(hskVals.length / 2)]}` : 'HSK 2-3 (intermediate-low)';
-    const { aiSpendCapUsd } = await getSetting();
-    try {
-      const res = await fetch('/api/ai/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contextPacket: {
-            passage: passage.text.slice(0, 600),
-            level,
-            knownVocab: knownVocab.slice(0, 120),
-          },
-          request: {
-            topic: `a reading lesson from the passage "${passage.title}"`,
-            titleHint: passage.title,
-            level,
-            instructions: 'Build the lesson around the passage new and learning words; reuse known vocabulary.',
-          },
-          spendCapUsd: aiSpendCapUsd,
-        }),
-      });
-      if (!res.ok) {
-        const json = (await res.json().catch(() => ({}))) as { message?: string };
-        if (res.status === 503) {
-          const providers = await serverProviders();
-          const ai = providers.find((p) => p.kind === 'ai');
-          setGen({ status: 'unavailable', aiStatus: ai ?? FALLBACK_AI_STATUS });
-        } else {
-          setGen({ status: 'error', message: json.message ?? `Generation failed (${res.status}).` });
-        }
-        return;
-      }
-      const json = (await res.json()) as { lesson: LessonRow };
-      // defensive: the route assigns ids, but honor the contract and add one if missing
-      const lesson = json.lesson;
-      if (!lesson?.id) lesson.id = `lesson_${crypto.randomUUID()}`;
-      await db.lessons.put(lesson);
-      setGen({ status: 'idle' });
-      router.push(`/learn/${lesson.id}`);
-    } catch (e) {
-      setGen({ status: 'error', message: e instanceof Error ? e.message : 'Network error — provider unreachable.' });
-    }
-  }
-
   const emptyLibrary = passages !== undefined && passages.length === 0;
   const total = analysis ? analysis.known + analysis.learning + analysis.new : 0;
   const knownPct = analysis && total > 0 ? Math.round((analysis.known / total) * 100) : 0;
@@ -464,12 +353,6 @@ export function ReaderWorkspace() {
         <PassageSwitcher passages={passages ?? []} currentId={passageId} onOpen={setExplicitPassageId} onDelete={deletePassage} />
         <Button variant="outline" size="sm" onClick={() => setComposerOpen(true)}>
           <Plus size={14} /> New paste
-        </Button>
-        <Button variant="primary" size="sm" onClick={() => setAiPanelOpen(true)} disabled={!analysis || gen.status === 'loading' || aiPanelOpen} title="AI analysis of the current passage: sentence translations, structure highlights, vocab notes">
-          <Sparkles size={14} /> AI Passage Mode
-        </Button>
-        <Button variant="outline" size="sm" onClick={generateLesson} disabled={!analysis || gen.status === 'loading'}>
-          <Sparkles size={14} /> {gen.status === 'loading' ? 'Generating…' : 'Generate lesson'}
         </Button>
         <span className="ml-auto">
           {analysis ? (
@@ -556,37 +439,6 @@ export function ReaderWorkspace() {
                 character. Changes persist per passage and append a WordBoundaryEdited event.
               </div>
             )}
-            {gen.status === 'unavailable' && (
-              <div className="mb-4 rounded-card border border-hairline bg-surface p-3">
-                <ProviderStatusBanner status={gen.aiStatus ?? FALLBACK_AI_STATUS} />
-                <p className="mt-2 text-xs leading-relaxed text-ink-2">
-                  No AI key configured — use Manual ChatGPT import in{' '}
-                  <Link href="/learn" className="font-semibold text-cinnabar underline">
-                    Learn
-                  </Link>
-                  . Offline curriculum and handoff export remain fully functional.
-                </p>
-              </div>
-            )}
-            {gen.status === 'error' && gen.message && (
-              <div className="mb-4">
-                <OfflineBanner message={`Lesson generation failed — ${gen.message}`} />
-              </div>
-            )}
-            {aiPanelOpen && passage && aiPacket ? (
-              <div className="mb-4">
-                <ManualTaskPanel<PassageAnalysisArtifact>
-                  task="passage-analysis"
-                  intent="Analyze a reading passage: sentence translations, spanned grammar structures and vocab notes"
-                  context={aiPacket}
-                  params={{ passageId: passage.id, title: passage.title, text: passage.text }}
-                  title="AI Passage Mode"
-                  blurb={`Sentence-by-sentence natural translation, reusable grammar structures highlighted inside the passage, and vocabulary/cultural notes for “${passage.title}” — persisted for this passage.`}
-                  onResult={(a) => void applyAiAnalysis(a)}
-                  onClose={() => setAiPanelOpen(false)}
-                />
-              </div>
-            ) : null}
             {analysis && passage ? (
               <PassageBody
                 analysis={analysis}
@@ -631,7 +483,7 @@ export function ReaderWorkspace() {
               </span>
             }
           >
-            {selToken ? <WordInspector word={selToken.text} contextSentence={selSentence} /> : null}
+            {selToken ? <WordInspector word={selToken.text} contextSentence={selSentence} deepDive /> : null}
           </DockedInspector>
         </div>
       </div>

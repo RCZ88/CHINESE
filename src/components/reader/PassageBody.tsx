@@ -6,15 +6,16 @@
  * ink/indigo), due-dot markers, focal-frame selection, dotted-underline
  * unknowns, editable boundaries mode and per-sentence translation lines.
  *
- * WS4 (AI Passage Mode): when a persisted passage-analysis exists and AI
- * rendering is toggled on, tokens covered by a detected grammar structure
- * get color-coded .hl-* highlight pills, each sentence lists its structures
- * as color-coded chips (click-to-inspect explanation popover), and the
- * persisted natural English translation renders alongside every matched
- * sentence — all from db.passageAnalyses, no AI call needed on reload.
+ * Persisted AI passage analysis (render-only, v5.5 Quiet AI): when one
+ * exists and AI rendering is toggled on, tokens covered by a detected
+ * grammar structure get color-coded .hl-* highlight pills, each sentence
+ * lists its structures as color-coded chips (click-to-inspect explanation
+ * popover — no sparkle icons on rows), and the persisted natural English
+ * translation renders alongside every matched sentence — all from
+ * db.passageAnalyses, no AI call needed on reload.
  */
 import * as React from 'react';
-import { Sparkles, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { SentenceTranslation } from '@/components/reader/SentenceTranslation';
 import { rubyFor, stateTextClass, type PinyinMode, type ReaderAnalysis } from '@/components/reader/readerModel';
@@ -89,7 +90,7 @@ export function PassageBody({
                         open ? 'border-strong' : 'border-transparent',
                       )}
                     >
-                      <Sparkles size={9} aria-hidden /> {g.pattern}
+                      {g.pattern}
                     </button>
                   );
                 })}
@@ -121,9 +122,7 @@ export function PassageBody({
                 <div className="text-[13px] leading-relaxed text-ink">{aiTranslations.get(s.i)}</div>
                 <div className="mt-1.5 flex flex-wrap items-center gap-2">
                   <span className="seal-label text-jade">AI passage mode · persisted</span>
-                  <span className="font-mono text-[10px] text-ink-3">
-                    survives reload — re-run from the AI Passage Mode button
-                  </span>
+                  <span className="font-mono text-[10px] text-ink-3">survives reload</span>
                 </div>
               </div>
             ) : null}

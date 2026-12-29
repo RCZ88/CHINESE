@@ -12,7 +12,6 @@ const usage = new Map<string, number>();
 
 const INTENTS: Record<string, string> = {
   lesson: 'Generate a structured Chinese lesson',
-  'lesson-v2': 'Generate a V2 flexible-content lesson (sections + concept-chosen block kinds)',
   'dynamic-exam': 'Compile a dynamic, novel-item proficiency exam',
   'curriculum-grouping': 'Group ungrouped material into coherent learning modules',
   'exercise-feedback': 'Evaluate a learner-written Chinese paragraph',
@@ -23,9 +22,6 @@ const INTENTS: Record<string, string> = {
   'hsk-assignment': 'Decide the learner\u2019s next exact HSK study step (level, unit topic, structures, vocabulary, material) and justify it from readiness evidence',
   'notes-organize': 'Organize the learner\u2019s notes into coherent groups with additive enrichments',
   'note-lesson': 'Build a full structure-first lesson from the learner\u2019s notes',
-  // V4 planner pass (Stream A) — one-line append so Mode B accepts tutor-plan;
-  // the canonical label lives in aibridge/tasks.ts TUTOR_PLAN_INTENT.
-  'tutor-plan': 'Interpret the learner\u2019s raw request into a TutorPlan learning plan',
 };
 
 export async function POST(req: Request) {

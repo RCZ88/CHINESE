@@ -40,6 +40,19 @@ const BACKUP_TABLES = [
   'vocabGroups',
   'aiEnrichments',
   'passageAnalyses',
+  // lesson network graph + AI orchestration (db v8/v9)
+  'curriculumNodes',
+  'lessonRelations',
+  'aiChatSessions',
+  'exclusionConfig',
+  // user-authored study assets that predate the v10 pack (completeness fix)
+  'curriculumChapters',
+  'lessonGenHistory',
+  'hwCorrections',
+  'speakingExercises',
+  // V5 relay loop + v5.5 handwriting scoring (db v10)
+  'aiRelaySessions',
+  'hwAttempts',
 ] as const;
 type BackupTable = (typeof BACKUP_TABLES)[number];
 type BackupPayload = Partial<Record<BackupTable, unknown[]>>;

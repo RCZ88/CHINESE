@@ -5,6 +5,17 @@ import { z } from 'zod';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
+import { CAPABILITY_MANIFEST } from '@/lib/aibridge/manifest';
+import { autonomousBundleSchema } from '@/lib/aibridge/bundle-schema';
+// V5 relay loop transports — 3 registry-backed tools (get_op_registry /
+// run_relay_plan / get_relay_session). All Node-safe: the McpBridgeStore
+// reads an injected plain snapshot; writes only STAGE through the queue.
+import { opJsonSchemas, opListSummary } from '@/lib/relay/registry';
+import { validatePlanInput } from '@/lib/relay/compiler';
+import { executeRelayPlan } from '@/lib/relay/executor';
+import { McpBridgeStore, type RelaySnapshot, type RelayStageFn } from '@/lib/relay/store';
+import { RELAY_REPORT_CAP_DEFAULT, sessionHistoryLines } from '@/lib/relay/report';
+import { isRecord } from '@/lib/relay/contracts';
 
 /**
  * AIBridge Mode C — MCP server (expansion §1.1.C, §1.2.4).
@@ -85,7 +96,7 @@ function redact<T>(value: T): T {
 
 async function buildServer(): Promise<McpServer> {
   const server = new McpServer(
-    { name: 'hanzi-lab', version: '1.0.0' },
+    { name: 'hanzi-lab', version: '1.1.0' },
     { capabilities: { resources: {}, tools: {} } },
   );
 
@@ -159,6 +170,18 @@ async function buildServer(): Promise<McpServer> {
   );
 
   server.tool(
+    'get_capability_manifest',
+    'The full HANZI LAB system capability manifest — every action you may combine in ONE ai-autonomous-bundle JSON (lessons, links, curriculum nodes, exclusions, practice, exams, notes, recommended-next, context requests)',
+    {},
+    async () => {
+      const text = `${CAPABILITY_MANIFEST}
+
+NOTE: stage your complete bundle with the stage_autonomous_bundle tool — it queues the whole multi-action proposal for user review (per-action checkboxes + 1-click undo), never applies directly.`;
+      return { content: [{ type: 'text', text: redact(text) }] };
+    },
+  );
+
+  server.tool(
     'search_notes',
     'Search learner note titles/tags (bodies stay private; only titles+tags snapshot)',
     { query: z.string() },
@@ -211,6 +234,231 @@ async function buildServer(): Promise<McpServer> {
   stageTool('stage_curriculum_grouping', 'Stage a curriculum module grouping', { grouping: z.record(z.string(), z.unknown()) }, 'curriculum-grouping');
   stageTool('stage_exercise_feedback', 'Stage exercise/paragraph feedback', { feedback: z.record(z.string(), z.unknown()) }, 'exercise-feedback');
   stageTool('stage_note_extractions', 'Stage note/textbook extractions', { extractions: z.record(z.string(), z.unknown()) }, 'note-extractions');
+
+  // v5 WS-2: the AUTONOMOUS bundle tool — validate the full multi-action
+  // bundle server-side against the ai-autonomous-bundle contract, then queue
+  // it under task 'autonomous-bundle' (the client applies it with the user's
+  // per-action checkbox selection). Schema failures return the issue list so
+  // the calling agent can repair its own JSON.
+  server.tool(
+    'stage_autonomous_bundle',
+    'Stage a complete autonomous bundle (create_lessons + link_lessons + update_exclusions + create_practice + create_exam + create_notes_or_groups + set_recommended_next + request_more_context) — validated against the ai-autonomous-bundle contract and queued for user review (never applied directly)',
+    { bundle: z.record(z.string(), z.unknown()) },
+    async ({ bundle }) => {
+      const parsed = autonomousBundleSchema.safeParse(bundle);
+      if (!parsed.success) {
+        const issues = parsed.error.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`);
+        return {
+          content: [
+            {
+              type: 'text',
+              text: redact(
+                `The bundle failed ai-autonomous-bundle validation (${issues.length} issue(s)) — nothing was staged. Repair your JSON and call stage_autonomous_bundle again:\n${issues
+                  .slice(0, 20)
+                  .map((i) => `- ${i}`)
+                  .join('\n')}`,
+              ),
+            },
+          ],
+        };
+      }
+      const queue = (await readJson(QUEUE_FILE, [])) as { task: string; artifact: unknown; stagedAt: number }[];
+      const entry = {
+        id: createHash('sha256').update(JSON.stringify(bundle) + Date.now()).digest('hex').slice(0, 12),
+        task: 'autonomous-bundle',
+        artifact: parsed.data,
+        stagedAt: Date.now(),
+        stagedBy: 'mcp',
+      };
+      queue.push(entry);
+      await writeJson(QUEUE_FILE, queue);
+      const counts = [
+        parsed.data.create_lessons?.length ?? 0,
+        parsed.data.link_lessons?.length ?? 0,
+        parsed.data.update_exclusions?.length ?? 0,
+        parsed.data.create_practice?.length ?? 0,
+        parsed.data.create_exam?.length ?? 0,
+        parsed.data.create_notes_or_groups?.length ?? 0,
+      ];
+      return {
+        content: [
+          {
+            type: 'text',
+            text: redact(
+              `Staged autonomous-bundle changeset ${entry.id} into the pending-review queue (${counts[0]} lesson(s), ${counts[1]} link(s), ${counts[2]} exclusion update(s), ${counts[3]} practice drill(s), ${counts[4]} exam(s), ${counts[5]} note(s)/group(s)). The HANZI LAB AI Copilot will show every action with an individual checkbox before anything is applied — and the whole set is 1-click undoable. Nothing has been applied yet.`,
+            ),
+          },
+        ],
+      };
+    },
+  );
+
+  // ------------------------- V5 relay loop tools (registry-backed) -------------------------
+
+  /**
+   * The staged-write pump for relay rounds. McpBridgeStore.commitAtomic hands
+   * the compiled write set here; it lands in the SAME pending-review queue
+   * every other stage_* tool uses (task 'autonomous-bundle', stagedBy
+   * 'mcp-relay'). How staged writes reach the browser: the AppShell pump
+   * polls GET /api/mcp/staged (drain-on-read) and stages each artifact into
+   * db.stagedChangesets via stageValidated — the drawer badges it, and ONLY
+   * a human Approve & Apply touches any table (1-click undoable).
+   */
+  const relayStageFn: RelayStageFn = async (_task, artifactJson, _transport, meta) => {
+    const queue = (await readJson(QUEUE_FILE, [])) as unknown[];
+    queue.push({
+      id: createHash('sha256').update(JSON.stringify(artifactJson) + Date.now()).digest('hex').slice(0, 12),
+      task: 'autonomous-bundle',
+      artifact: artifactJson,
+      stagedAt: Date.now(),
+      stagedBy: meta?.stagedBy ?? 'mcp-relay',
+    });
+    await writeJson(QUEUE_FILE, queue);
+    return { ok: true, issues: [] };
+  };
+
+  /**
+   * McpBridgeStore + the ONE override the relay executor needs on Node: rounds
+   * that do not commit (read-only, or staged/always-pause rounds) still call
+   * putRelaySession — Node cannot write IndexedDB, so the session row is a
+   * documented MCP limit (the browser's aiRelaySessions stays the source of
+   * truth; it re-syncs on the next snapshot push). Committing rounds ride the
+   * stageFn above instead and never hit this method.
+   */
+  class McpRelayStore extends McpBridgeStore {
+    async putRelaySession(): Promise<void> {
+      // documented no-op — see note above
+      await Promise.resolve();
+    }
+  }
+
+  /** The relay snapshot the browser pushed under snapshot.json's `relay` key. */
+  async function readRelaySnapshot(): Promise<{ snapshot: RelaySnapshot; synced: boolean }> {
+    const snap = (await readJson(SNAPSHOT_FILE, {})) as Record<string, unknown>;
+    const relay = isRecord(snap) && isRecord(snap.relay) ? (snap.relay as unknown as RelaySnapshot) : {};
+    return { snapshot: relay, synced: isRecord(snap) && isRecord(snap.relay) };
+  }
+
+  server.tool(
+    'get_op_registry',
+    'The HANZI LAB relay op registry — all 31 ops (flow / read / write / stop) with one-line summaries and risk levels, plus the round rules. Call again with {"op":"<name>"} to fetch that single op JSON Schema on demand (the full schema dump is intentionally NOT returned in one piece).',
+    { op: z.string().optional() },
+    async ({ op }) => {
+      const schemas = opJsonSchemas();
+      if (op) {
+        const schema = schemas[op];
+        if (!schema) {
+          return { content: [{ type: 'text', text: redact(`Unknown op "${op}". Known ops: ${Object.keys(schemas).join(', ')}.`) }] };
+        }
+        return { content: [{ type: 'text', text: redact(JSON.stringify(schema, null, 2)) }] };
+      }
+      return {
+        content: [
+          {
+            type: 'text',
+            text: redact(
+              `${opListSummary()}\n\nPER-OP JSON SCHEMAS: call again with {"op":"<name>"} to fetch exactly one op schema. Round rules: read before write; stop ops are ask_human/fixbatch only; steps are strictly validated (unknown keys fail).`,
+            ),
+          },
+        ],
+      };
+    },
+  );
+
+  server.tool(
+    'run_relay_plan',
+    'Validate and execute a hanzi.plan.v1 relay plan against the last synced local snapshot. READ ops run live; WRITE ops compile and STAGE into the browser pending-review queue (a human approves before anything applies — never applied directly). Returns the hanzi.report.v1 round report, compressed to the 12,000-char cap.',
+    { plan: z.record(z.string(), z.unknown()) },
+    async ({ plan }) => {
+      const l0 = validatePlanInput(plan);
+      if (!l0.ok) {
+        return {
+          content: [
+            {
+              type: 'text',
+              text: redact(
+                `The plan failed hanzi.plan.v1 validation (L0) — nothing ran. Repair your JSON and call again:\n${l0.details
+                  .map((d) => `- ${d}`)
+                  .join('\n')}\n${l0.prettified.split('\n').slice(0, 8).join('\n')}`,
+              ),
+            },
+          ],
+        };
+      }
+      const { snapshot, synced } = await readRelaySnapshot();
+      const store = new McpRelayStore(snapshot, relayStageFn, { stagedBy: 'mcp:run_relay_plan' });
+      try {
+        // fastRelay: every compiled write round stages ATOMICALLY through the
+        // injected stageFn (the McpBridgeStore commit path); always-pause ops
+        // (archive_lesson / replace updates) still come back waiting-human.
+        const outcome = await executeRelayPlan({ plan: l0.plan }, store, {
+          transport: 'mcp',
+          fastRelay: true,
+          reportCap: RELAY_REPORT_CAP_DEFAULT,
+        });
+        const notes: string[] = [];
+        if (!synced) {
+          notes.push(
+            'NOTE: no relay snapshot is synced — READs above ran against an EMPTY snapshot. Open the Relay tab (AI Copilot drawer) in HANZI LAB so the browser pushes one, then re-run the plan.',
+          );
+        }
+        if (outcome.writeCount > 0) {
+          notes.push(
+            ` ${outcome.writeCount} write(s) STAGED into the pending-review queue — the browser applies them only after human approval (1-click undoable).`,
+          );
+        } else if (outcome.stagedPreview) {
+          notes.push(
+            ' Writes compiled but the round waits for a human (always-pause op present) — paste the plan into the HANZI LAB Relay tab to review and commit it there.',
+          );
+        }
+        const text = `${JSON.stringify(outcome.report)}${notes.length ? `\n\n${notes.join('')}` : ''}`;
+        return { content: [{ type: 'text', text: redact(text) }] };
+      } catch (e) {
+        return {
+          content: [
+            { type: 'text', text: redact(`Relay execution failed — ${e instanceof Error ? e.message : String(e)}. Nothing was applied.`) },
+          ],
+        };
+      }
+    },
+  );
+
+  server.tool(
+    'get_relay_session',
+    'Read one relay taskGroup from the last synced snapshot: rounds so far, sessionHistory lines, the $ref alias map, and the last round report (hanzi.report.v1).',
+    { taskGroupId: z.string() },
+    async ({ taskGroupId }) => {
+      const { snapshot, synced } = await readRelaySnapshot();
+      const sessions = snapshot.relaySessions ?? [];
+      const found = sessions.find((s) => s.id === taskGroupId);
+      if (!found) {
+        const known = sessions.map((s) => s.id);
+        return {
+          content: [
+            {
+              type: 'text',
+              text: redact(
+                synced
+                  ? `Relay session "${taskGroupId}" is not in the synced snapshot.${known.length ? ` Synced sessions: ${known.slice(0, 10).join(', ')}.` : ' The snapshot carries no relay sessions yet.'} Open the Relay tab (AI Copilot drawer) in HANZI LAB and sync the MCP snapshot, then retry.`
+                  : `No relay snapshot is synced with the MCP server yet — relay sessions live in the browser IndexedDB (aiRelaySessions), so the server can only read what the browser pushed. Open the Relay tab (AI Copilot drawer) in HANZI LAB to sync a snapshot, then retry.`,
+              ),
+            },
+          ],
+        };
+      }
+      const last = [...found.rounds].sort((a, b) => b.round - a.round)[0];
+      const payload = {
+        taskGroupId: found.id,
+        taskTitle: found.taskTitle,
+        status: found.status,
+        rounds: found.rounds.length,
+        sessionHistory: sessionHistoryLines(found.rounds),
+        refMap: found.refMap,
+        lastRoundReport: last?.report ?? null,
+      };
+      return { content: [{ type: 'text', text: redact(JSON.stringify(payload, null, 2)) }] };
+    },
+  );
 
   return server;
 }

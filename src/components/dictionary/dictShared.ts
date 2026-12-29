@@ -49,6 +49,47 @@ export function useLearnerStates(words: string[]): Map<string, WordState> {
   return data ?? new Map<string, WordState>();
 }
 
+/**
+ * Live learner states (overall dimension) for a list of single CHARACTERS —
+ * same indexed-raw-`key` workaround as useLearnerStates, typed 'character'.
+ * Characters with no learner item yet are simply absent → callers render
+ * 'unseen'. Used by the 字海 query breakdown strip.
+ */
+export function useCharStates(chars: string[]): Map<string, LearnerState> {
+  const key = chars.join('\u0000');
+  const data = useLiveQuery(
+    async () => {
+      if (!chars.length) return new Map<string, LearnerState>();
+      const items = await db.learnerItems.where('key').anyOf(chars).toArray();
+      const out = new Map<string, LearnerState>();
+      items.forEach((it) => {
+        if (it.type === 'character') out.set(it.key, it.dimensions.overall?.state ?? 'unseen');
+      });
+      return out;
+    },
+    [key],
+  );
+  return data ?? new Map<string, LearnerState>();
+}
+
+/**
+ * Learner-state → mastery dot color (v5.5 chrome): mastered/familiar/dormant
+ * → jade, learning/encountered → ochre, unseen → indigo.
+ */
+export function learnerStateDotColor(state: LearnerState | undefined): string {
+  switch (state) {
+    case 'mastered':
+    case 'familiar':
+    case 'dormant':
+      return 'var(--accent-jade)';
+    case 'learning':
+    case 'encountered':
+      return 'var(--accent-ochre)';
+    default:
+      return 'var(--accent-indigo)';
+  }
+}
+
 /** Learner-state → chip classes (soft tints; cinnabar strictly for due). */
 export function learnerStateChipClass(ws: WordState | undefined): string {
   if (ws?.due) return 'border-cinnabar/40 bg-cinnabar-soft text-cinnabar';

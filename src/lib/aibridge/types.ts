@@ -12,11 +12,11 @@ import type { NoteRow } from '../domain/types';
 
 /** The unified AI task types (speaking-practice added in the refinement pass;
  *  passage-analysis / word-enrichment / hsk-assignment / notes-organize /
- *  note-lesson added in the structure-formula pass; tutor-plan added in the
- *  V4 planner pass). */
+ *  note-lesson added in the structure-formula pass; autonomous-bundle added
+ *  in the v5 autonomy pass — ONE AI response selecting MULTIPLE tasks and
+ *  MULTIPLE lessons at once). */
 export type AiTaskType =
   | 'lesson'
-  | 'lesson-v2'
   | 'dynamic-exam'
   | 'curriculum-grouping'
   | 'exercise-feedback'
@@ -27,7 +27,7 @@ export type AiTaskType =
   | 'hsk-assignment'
   | 'notes-organize'
   | 'note-lesson'
-  | 'tutor-plan';
+  | 'autonomous-bundle';
 
 export type AiTransport = 'manual' | 'api' | 'mcp';
 
@@ -101,14 +101,34 @@ export type StagedChangeset = {
   stagedBy?: string;
 };
 
-/** Inverse operations for the 1-click undo ledger (expansion §1.2.3). */
+/** Inverse operations for the 1-click undo ledger (expansion §1.2.3).
+ *  v5 additions: lesson-network rows (relations / curriculum nodes), notes
+ *  and vocab groups written by an autonomous bundle, plus the exclusion-config
+ *  and curriculum-node restore variants for non-destructive upserts. */
 export type UndoOp =
-  | { op: 'delete-row'; table: 'lessons' | 'examRuns' | 'speakingExercises' | 'extractions' | 'tutorPlans'; id: string }
+  | {
+      op: 'delete-row';
+      table:
+        | 'lessons'
+        | 'examRuns'
+        | 'speakingExercises'
+        | 'extractions'
+        | 'lessonRelations'
+        | 'curriculumNodes'
+        | 'notes'
+        | 'vocabGroups';
+      id: string;
+    }
   | { op: 'restore-meta'; key: string; before: unknown }
   | { op: 'append-events'; events: unknown[] }
   /** notes-organize: markdown appended to a note body — undo restores the
    *  exact prior row (structure-formula pass). */
-  | { op: 'restore-note'; id: string; before: NoteRow };
+  | { op: 'restore-note'; id: string; before: NoteRow }
+  /** autonomous-bundle: exclusion config swap — undo restores the prior config */
+  | { op: 'restore-exclusions'; before: unknown }
+  /** autonomous-bundle: curriculum node upsert — undo restores the prior row
+   *  (or deletes it when before is null, i.e. the node was newly created) */
+  | { op: 'restore-curriculum-node'; id: string; before: unknown };
 
 export type AiActionBatch = {
   id: string; // ulid
@@ -133,7 +153,3 @@ export const STRUCTURE_FORMULA_TASKS = [
   'notes-organize',
   'note-lesson',
 ] as const satisfies readonly AiTaskType[];
-
-/** The V4 planner-pass AiTaskType names (Stream A) — the tutor-plan task
- *  stages a validated TutorPlan for the Mode A drawer / MCP. */
-export const PLANNER_TASKS = ['tutor-plan'] as const satisfies readonly AiTaskType[];

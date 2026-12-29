@@ -36,10 +36,11 @@ import {
   Command,
   FileCheck2,
   Sparkles,
-  Dumbbell,
 } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useUi, useSettings, useSyncStatus } from '@/lib/settings/store';
+import { useChrome } from '@/components/shell/ChromeProvider';
+import { HanziChrome } from '@/components/ui/HanziChrome';
 import { useTheme } from './ThemeProvider';
 import { CommandPalette } from './CommandPalette';
 import { useDueBadge } from './dueBadge';
@@ -61,6 +62,8 @@ export function useAIBridgeAction() {
 type NavItem = {
   href: string;
   label: string;
+  /** v5.5 Hanzi title for the living chrome lockup (sanctuary skin only) */
+  zh?: string;
   icon: React.ComponentType<{ size?: number | string; className?: string }>;
   badge?: React.ReactNode;
 };
@@ -69,29 +72,30 @@ const GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: 'Daily',
     items: [
-      { href: '/', label: 'Dashboard', icon: LayoutGrid },
-      { href: '/tutor', label: 'Tutor', icon: Sparkles },
-      { href: '/review', label: 'Review', icon: BookMarked },
-      { href: '/learn', label: 'Learn', icon: BookOpenText },
+      { href: '/atlas', label: 'Atlas', zh: '行图', icon: LayoutGrid },
+      { href: '/', label: 'Dashboard', zh: '书院总览', icon: LayoutGrid },
+      { href: '/review', label: 'Review', zh: '温故', icon: BookMarked },
+      { href: '/learn', label: 'Learn', zh: '经络课图', icon: BookOpenText },
     ],
   },
   {
     label: 'Workbench',
     items: [
-      { href: '/reader', label: 'Reader', icon: BookOpenText },
-      { href: '/dictionary', label: 'Dictionary', icon: BookOpenText },
-      { href: '/notes', label: 'Notes', icon: NotebookText },
-      { href: '/context', label: 'Context', icon: DatabaseZap },
+      { href: '/reader', label: 'Reader', zh: '阅卷', icon: BookOpenText },
+      { href: '/dictionary', label: 'Dictionary', zh: '字海', icon: BookOpenText },
+      { href: '/notes', label: 'Notes', zh: '藏书阁', icon: NotebookText },
+      { href: '/tutor', label: 'AI Tutor', zh: '问师', icon: Sparkles },
+      { href: '/context', label: 'Context', zh: '语境库', icon: DatabaseZap },
     ],
   },
   {
     label: 'Practice & Model',
     items: [
-      { href: '/practice', label: 'Practice', icon: Dumbbell },
-      { href: '/handwriting', label: 'Handwriting', icon: PenLine },
-      { href: '/speaking', label: 'Speaking', icon: Speech },
-      { href: '/exams', label: 'Exams', icon: FileCheck2 },
-      { href: '/progress', label: 'Progress', icon: TrendingUp },
+      { href: '/handwriting', label: 'Handwriting', zh: '书法台', icon: PenLine },
+      { href: '/speaking', label: 'Speaking', zh: '音律', icon: Speech },
+      { href: '/practice', label: 'Practice', zh: '演练', icon: PenLine },
+      { href: '/exams', label: 'Exams', zh: '考场', icon: FileCheck2 },
+      { href: '/progress', label: 'Progress', zh: '考工记', icon: TrendingUp },
     ],
   },
 ];
@@ -105,6 +109,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [isMobile, setIsMobile] = React.useState(false);
   const [autoCollapsed, setAutoCollapsed] = React.useState(false);
   const { open: bridgeOpen, setOpen: setBridgeOpen, request, openFor } = useBridgeDrawerLocal();
+  const { uiSkin, navMode } = useChrome();
 
   const openBridge = React.useCallback(
     (task: AiTaskType, intent: string, params?: Record<string, unknown>) => {
@@ -201,24 +206,47 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <BridgeCtx.Provider value={{ openBridge }}>
-      <div className="flex h-dvh w-full flex-col overflow-hidden bg-canvas md:flex-row">
-        {!isMobile && (
-          <Rail
-            collapsed={effectiveCollapsed}
-            onToggle={() => setManualCollapsed(!effectiveCollapsed)}
-            onOpenBridge={() => setBridgeOpen(true)}
-          />
-        )}
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          {!isMobile && <TopBar />}
-          <main className="min-h-0 flex-1 overflow-y-auto">{children}</main>
-        </div>
-        {isMobile && <MobileNav />}
-        <CommandPalette />
-        <IngestOverlay />
-        <BridgeExchangeDrawer open={bridgeOpen} setOpen={setBridgeOpen} request={request} />
-      </div>
+      <AppShellBody
+        isMobile={isMobile}
+        showRail={!isMobile && (uiSkin === 'classic' || navMode === 'sidebar')}
+        collapsed={effectiveCollapsed}
+        onToggleRail={() => setManualCollapsed(!effectiveCollapsed)}
+        onOpenBridge={() => setBridgeOpen(true)}
+      >
+        {children}
+      </AppShellBody>
+      {isMobile && <MobileNav />}
+      <CommandPalette />
+      <IngestOverlay />
+      <BridgeExchangeDrawer open={bridgeOpen} setOpen={setBridgeOpen} request={request} />
     </BridgeCtx.Provider>
+  );
+}
+
+/** Layout body shared by both nav modes (atlas ↔ sidebar). */
+function AppShellBody({
+  isMobile,
+  showRail,
+  collapsed,
+  onToggleRail,
+  onOpenBridge,
+  children,
+}: {
+  isMobile: boolean;
+  showRail: boolean;
+  collapsed: boolean;
+  onToggleRail: () => void;
+  onOpenBridge: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex h-dvh w-full flex-col overflow-hidden bg-canvas md:flex-row">
+      {showRail && <Rail collapsed={collapsed} onToggle={onToggleRail} onOpenBridge={onOpenBridge} />}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {!isMobile && <TopBar onOpenBridge={onOpenBridge} />}
+        <main className="min-h-0 flex-1 overflow-y-auto">{children}</main>
+      </div>
+    </div>
   );
 }
 
@@ -290,8 +318,10 @@ function Rail({ collapsed, onToggle, onOpenBridge }: { collapsed: boolean; onTog
 
 function RailItem({ item, collapsed, dueBadge }: { item: NavItem; collapsed: boolean; dueBadge?: number }) {
   const pathname = usePathname();
+  const { uiSkin } = useChrome();
   const active = item.href === '/' ? pathname === '/' : pathname.startsWith(item.href);
   const Icon = item.icon;
+  const sanctuary = uiSkin === 'sanctuary';
   return (
     <Link
       href={item.href}
@@ -302,8 +332,22 @@ function RailItem({ item, collapsed, dueBadge }: { item: NavItem; collapsed: boo
         active ? 'sheet-tactile bg-surface text-ink border border-hairline' : 'text-ink-2 hover:bg-surface/70 hover:text-ink',
       )}
     >
-      <Icon size={16} />
-      {!collapsed && <span className="truncate">{item.label}</span>}
+      {/* sanctuary skin: living HanziChrome lockup (micro-pinyin · hanzi · english);
+         classic skin: the original icon + label — the traditional UI, untouched */}
+      {sanctuary && item.zh ? (
+        collapsed ? (
+          <span className="font-hanzi text-[15px] font-semibold" title={`${item.zh} · ${item.label}`}>
+            {item.zh.slice(0, 2)}
+          </span>
+        ) : (
+          <HanziChrome hanzi={item.zh} en={item.label} size={15} />
+        )
+      ) : (
+        <>
+          <Icon size={16} />
+          {!collapsed && <span className="truncate">{item.label}</span>}
+        </>
+      )}
       {dueBadge !== undefined && (
         <span
           className={cn(
@@ -314,7 +358,7 @@ function RailItem({ item, collapsed, dueBadge }: { item: NavItem; collapsed: boo
           {dueBadge}
         </span>
       )}
-      {active && !collapsed && <span className="ml-auto h-1.5 w-1.5 rounded-chip bg-cinnabar" aria-label="active" />}
+      {active && !collapsed && !sanctuary && <span className="ml-auto h-1.5 w-1.5 rounded-chip bg-cinnabar" aria-label="active" />}
     </Link>
   );
 }
@@ -364,14 +408,27 @@ function SyncBadge({ compact }: { compact: boolean }) {
 }
 
 // ---------------------------------------------------------------------------
-// 52px top utility bar
+// Top utility bar — v5.5 sanctuary controls
 // ---------------------------------------------------------------------------
-function TopBar() {
+const VIEW_TABS: { href: string; zh: string; en: string }[] = [
+  { href: '/atlas', zh: '行图', en: 'Atlas' },
+  { href: '/', zh: '书院总览', en: 'Dashboard' },
+  { href: '/learn', zh: '经络课图', en: 'Network' },
+  { href: '/dictionary', zh: '字海', en: 'Dictionary' },
+];
+
+function TopBar({ onOpenBridge }: { onOpenBridge: () => void }) {
   const { setCommandPalette } = useUi();
   const { theme, setTheme } = useTheme();
   const { label } = useSyncStatus();
+  const { uiSkin, navMode, setNavMode, pinyinMode, setPinyinMode } = useChrome();
+  const pathname = usePathname();
+  const sanctuary = uiSkin === 'sanctuary';
+
+  const tabActive = (href: string) => (href === '/' ? pathname === '/' : pathname.startsWith(href));
+
   return (
-    <header className="flex h-[52px] shrink-0 items-center gap-3 border-b border-hairline bg-surface px-4">
+    <header className="flex h-[52px] shrink-0 items-center gap-2 border-b border-hairline bg-surface px-4">
       <button
         onClick={() => setCommandPalette(true)}
         className="flex h-8 w-full max-w-md items-center gap-2 rounded-card border border-hairline bg-subtle px-3 text-left text-[13px] text-ink-3 hover:border-strong hover:text-ink-2"
@@ -382,28 +439,88 @@ function TopBar() {
           <Command size={10} className="mr-0.5" />K
         </span>
       </button>
+
+      {/* Atlas-mode primary view tabs (the sidebar is hidden — navigation lives here + on the Atlas) */}
+      {sanctuary && navMode === 'atlas' && (
+        <nav className="hidden items-center gap-1 lg:flex" aria-label="Primary views">
+          {VIEW_TABS.map((t) => (
+            <Link
+              key={t.href}
+              href={t.href}
+              className={cn(
+                'flex items-center rounded-card border px-2.5 py-1 state-change',
+                tabActive(t.href)
+                  ? 'border-hairline bg-surface text-ink shadow-[inset_0_-2px_0_var(--accent-cinnabar)]'
+                  : 'border-transparent text-ink-2 hover:bg-subtle hover:text-ink',
+              )}
+            >
+              <HanziChrome hanzi={t.zh} en={t.en} size={13} center />
+            </Link>
+          ))}
+        </nav>
+      )}
+
       <div className="ml-auto flex items-center gap-2">
         <span className="hidden items-center gap-1.5 font-mono text-[11px] text-ink-3 md:inline-flex" title={label}>
           <span className="h-1.5 w-1.5 rounded-full bg-jade" />
           {label}
         </span>
+
+        {/* v5.5 — Architectural Atlas (行图) ↔ Classic Sidebar (侧栏) */}
+        {sanctuary && (
+          <button
+            onClick={() => setNavMode(navMode === 'atlas' ? 'sidebar' : 'atlas')}
+            className="hidden h-8 items-center gap-1.5 rounded-card border border-hairline px-2.5 font-hanzi text-[12px] text-ink-2 hover:border-strong hover:text-ink md:flex"
+            title={navMode === 'atlas' ? 'Switch to the Classic Sidebar (侧栏)' : 'Switch to the Architectural Atlas (行图)'}
+            aria-label="Toggle navigation mode"
+          >
+            <LayoutGrid size={13} />
+            <span>{navMode === 'atlas' ? '侧栏' : '行图'}</span>
+          </button>
+        )}
+
+        {/* v5.5 — micro-pinyin visibility */}
+        {sanctuary && (
+          <button
+            onClick={() => setPinyinMode(pinyinMode === 'micro' ? 'hover' : 'micro')}
+            className="hidden h-8 items-center gap-1.5 rounded-card border border-hairline px-2.5 font-mono text-[11px] text-ink-2 hover:border-strong hover:text-ink md:flex"
+            title="Toggle micro-pinyin visibility on every Hanzi label"
+            aria-label="Toggle pinyin mode"
+          >
+            {pinyinMode === 'micro' ? 'Micro Pinyin' : 'Hover Only'}
+          </button>
+        )}
+
+        {/* v5.5 — the ONE quiet AI entry point (灵枢 Copilot) */}
+        <button
+          onClick={onOpenBridge}
+          className="flex h-8 items-center gap-1.5 rounded-card border px-2.5 text-[12px] font-medium state-change"
+          style={{ borderColor: 'var(--accent-gold)', background: 'var(--accent-gold-soft)', color: 'var(--accent-gold)' }}
+          title="灵枢 — Autonomous AI Copilot (chat sessions, relay paste door, do-not-reteach, batch approval)"
+        >
+          <Sparkles size={13} />
+          <span className="hidden sm:inline">+ AI Copilot</span>
+        </button>
+
         <ThemeToggle theme={theme} setTheme={setTheme} />
       </div>
     </header>
   );
 }
 
-function ThemeToggle({ theme, setTheme }: { theme: 'light' | 'dark' | 'system'; setTheme: (t: 'light' | 'dark' | 'system') => void }) {
-  const next = theme === 'light' ? 'dark' : theme === 'dark' ? 'system' : 'light';
-  const Icon = theme === 'light' ? Sun : theme === 'dark' ? Moon : Monitor;
+function ThemeToggle({ theme, setTheme }: { theme: 'day' | 'night' | 'system'; setTheme: (t: 'day' | 'night' | 'system') => void }) {
+  const next = theme === 'day' ? 'night' : theme === 'night' ? 'system' : 'day';
+  const Icon = theme === 'day' ? Sun : theme === 'night' ? Moon : Monitor;
+  const label = theme === 'day' ? '宣纸素笺 (Day)' : theme === 'night' ? '漆夜华灯 (Night)' : 'Follow system';
   return (
     <button
       onClick={() => setTheme(next)}
-      className="flex h-8 w-8 items-center justify-center rounded-card border border-hairline text-ink-2 hover:border-strong hover:text-ink"
-      title={`Theme: ${theme} → ${next}`}
-      aria-label="Toggle light / dark / system theme"
+      className="flex h-8 items-center justify-center gap-1.5 rounded-card border border-hairline px-2.5 font-hanzi text-[12px] text-ink-2 hover:border-strong hover:text-ink"
+      title={`Theme: ${label} → next: ${next === 'day' ? '宣纸素笺' : next === 'night' ? '漆夜华灯' : 'system'}`}
+      aria-label="Toggle day / night / system theme"
     >
-      <Icon size={15} />
+      <Icon size={14} />
+      <span className="hidden sm:inline">{theme === 'day' ? '宣纸素笺' : theme === 'night' ? '漆夜华灯' : '随系统'}</span>
     </button>
   );
 }
@@ -416,7 +533,7 @@ function MobileNav() {
   const { mobileDrawerOpen, setMobileDrawer } = useUi();
   const items: NavItem[] = [
     { href: '/', label: 'Dashboard', icon: LayoutGrid },
-    { href: '/tutor', label: 'Tutor', icon: Sparkles },
+    { href: '/reader', label: 'Reader', icon: BookOpenText },
     { href: '/review', label: 'Review', icon: BookMarked },
     { href: '/dictionary', label: 'Dictionary', icon: BookOpenText },
   ];

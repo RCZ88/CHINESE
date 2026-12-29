@@ -1,24 +1,34 @@
 'use client';
 
 /**
- * Dashboard — "Adaptive Command Center".
+ * Dashboard — 书院总览 · the Academy Dashboard (v5.5 Tier 1 Atmospheric
+ * Showcase).
  *
  * 65/35 two-column grid on desktop (stacked on mobile). Empty library (0
  * tracked items) collapses the whole screen into the Day-1 onboarding card.
  * All reads go through useLiveQuery with an undefined-until-mounted guard,
  * so SSR renders skeletons and nothing touches Dexie on the server.
+ *
+ * Sections (all live, all honest — empty states instead of fake numbers):
+ *   hero          Beijing eave lockup + REAL due count + focus minutes
+ *   milestone     the current AI-recommended next lesson + syntax formula
+ *   ROI scatter   finished sessions × net FSRS stability gained
+ *   reading bars  latest passages' jade/ochre/indigo word composition
+ *   matrix        11-dimension weighted proficiency
  */
 import * as React from 'react';
-import Link from 'next/link';
-import { Sparkles } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/lib/db/db';
 import { dueByTrack, dueCount } from '@/lib/fsrs/fsrs';
+import { effectivenessSnapshot } from '@/lib/analytics/effectiveness';
 import { Day1Onboarding } from '@/components/dashboard/Day1Onboarding';
 import { DashboardHero } from '@/components/dashboard/DashboardHero';
+import { MilestoneCard } from '@/components/dashboard/MilestoneCard';
+import { RoiScatter } from '@/components/dashboard/RoiScatter';
+import { ReadingBars } from '@/components/dashboard/ReadingBars';
 import { DueStrip } from '@/components/dashboard/DueStrip';
-import { NextActionCard, pickRecommendation } from '@/components/dashboard/NextActionCard';
 import { SkillMatrix } from '@/components/dashboard/SkillMatrix';
+import { AdvisorCard } from '@/components/dashboard/AdvisorCard';
 import { ActivityLedger } from '@/components/dashboard/ActivityLedger';
 import {
   FsrsStats,
@@ -47,6 +57,15 @@ export default function DashboardPage() {
     return { due, by, passages, lessons, tracked };
   }, []);
 
+  // today's active focus minutes (live; db.meta writes re-run it) —
+  // undefined until the ledger answers, so the hero omits the number honestly
+  const todayMinutes = useLiveQuery(async () => {
+    const snap = await effectivenessSnapshot(30);
+    const today = new Date().toISOString().slice(0, 10);
+    const m = snap.last30.find((d) => d.day === today);
+    return m ? Object.values(m.activeMinutesByModality).reduce((a, b) => a + (b ?? 0), 0) : 0;
+  }, []);
+
   // Keep the Day-1 card mounted while an import runs / briefly after it
   // finishes so the result count is actually readable before the full
   // dashboard takes over.
@@ -62,12 +81,12 @@ export default function DashboardPage() {
     // hydration guard — honest skeletons until Dexie answers client-side
     return (
       <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-        <div className="skeleton mb-6 h-28 w-full rounded-card" />
+        <div className="skeleton mb-6 h-36 w-full rounded-card" />
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,65fr)_minmax(0,35fr)]">
           <div className="flex flex-col gap-6">
-            <div className="skeleton h-28 rounded-card" />
+            <div className="skeleton h-56 rounded-card" />
+            <div className="skeleton h-44 rounded-card" />
             <div className="skeleton h-24 rounded-card" />
-            <div className="skeleton h-64 rounded-card" />
           </div>
           <div className="flex flex-col gap-6">
             <div className="skeleton h-40 rounded-card" />
@@ -91,45 +110,27 @@ export default function DashboardPage() {
     );
   }
 
-  const rec = pickRecommendation(overview.due, overview.passages, overview.lessons);
-
   return (
     <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-      {/* Lacquer hero ribbon (Wave-2: deep lacquer ink / paper inversion) */}
-      <DashboardHero due={overview.due} tracked={overview.tracked} />
+      {/* Beijing eave hero — real due count, honest focus minutes, daily CTAs */}
+      <DashboardHero due={overview.due} tracked={overview.tracked} focusMinutes={todayMinutes} />
 
       {/* Asymmetric 65/35 grid */}
       <div className="mt-6 grid grid-cols-1 items-start gap-6 lg:mt-8 lg:grid-cols-[minmax(0,65fr)_minmax(0,35fr)] lg:gap-8">
         {/* Main 65% column */}
         <div className="flex min-w-0 flex-col gap-6 lg:border-r lg:border-hairline lg:pr-8">
-          <DueStrip due={overview.due} byTrack={overview.by} />
-          <NextActionCard rec={rec} />
-          {/* WS4: HSK Curriculum Advisor action card — deep-links into /progress?hsk-advisor=1 */}
-          <article className="focal-frame sheet-tactile rounded-card bg-surface p-5" aria-label="HSK Curriculum Advisor">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="min-w-0">
-                <div className="seal-label text-cinnabar">AI Curriculum Advisor</div>
-                <h2 className="mt-1 text-[16px] font-semibold leading-tight text-ink">AI: Recommend &amp; Assign Next HSK Lesson</h2>
-                <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-ink-2">
-                  Reads your real HSK readiness, verified vocabulary and weak dimensions, then recommends the exact next
-                  level, unit, structures and words — with material to run it. Works fully offline via the manual exchange.
-                </p>
-              </div>
-              <Link
-                href="/progress?hsk-advisor=1"
-                className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-card border px-3.5 text-sm font-medium state-change sheet-tactile border-cinnabar bg-cinnabar text-white hover:bg-cinnabar/90"
-              >
-                <Sparkles size={14} />
-                Open the advisor
-              </Link>
-            </div>
-          </article>
+          <MilestoneCard />
+          <RoiScatter />
+          <ReadingBars />
           <SkillMatrix />
+          {/* WS4: HSK Curriculum Advisor action card — deep-links into /progress?hsk-advisor=1 */}
+          <AdvisorCard />
           <ActivityLedger />
         </div>
 
         {/* Side 35% column */}
-        <aside className="flex min-w-0 flex-col gap-6" aria-label="Library and model stats">
+        <aside className="flex min-w-0 flex-col gap-6" aria-label="Due, library and model stats">
+          <DueStrip due={overview.due} byTrack={overview.by} />
           <LibraryStats />
           <FsrsStats />
           <LearnerModelCard />

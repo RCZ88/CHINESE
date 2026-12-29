@@ -21,7 +21,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/lib/db/db';
 import { lookupWord } from '@/lib/dictionary/dictionary';
 import { buildHandoffFromState } from '@/lib/ai/handoff';
-import { saveLessonArtifact, validateLessonArtifactAny, extractJsonCandidate, friendlyIssues, buildFixJsonPrompt } from '@/lib/lessons/save';
+import { saveLessonArtifact, extractJsonCandidate, friendlyIssues, buildFixJsonPrompt } from '@/lib/lessons/save';
 import { validateLessonArtifact, validateLesson } from '@/lib/lessons/schema';
 import { LessonVisualPreview } from '@/components/learn/AiStudio';
 import { Button } from '@/components/ui/button';
@@ -49,7 +49,7 @@ export function ManualImport() {
 
   // ---------------------------------------------------------------- extraction
   const extracted = React.useMemo(() => (pasted.trim() ? extractJsonCandidate(pasted) : null), [pasted]);
-  const verdict = React.useMemo(() => (extracted ? validateLessonArtifactAny(extracted.json) : null), [extracted]);
+  const verdict = React.useMemo(() => (extracted ? validateLessonArtifact(extracted.json) : null), [extracted]);
   const issues = React.useMemo(
     () => (verdict && !verdict.ok ? friendlyIssues(verdict.issues) : ([] as string[])),
     [verdict],

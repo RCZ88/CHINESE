@@ -11,10 +11,17 @@
  * id: crypto.randomUUID()). Characters missing from the local graphics pack
  * show an honest skip message and auto-advance ("missing target char → next").
  *
- * V4 (Stream H): the optional `initialChar` prop preselects the char-input
- * source with that character loaded (the /handwriting?char= deep link). It is
- * validated to the first CJK character; absent/invalid values leave every
- * default untouched.
+ * v5.5 quantitative scoring ledger: the quiz stage passively records the
+ * pointer strokes behind Hanzi Writer (pure observer — passive listeners on
+ * the stage container, never preventDefault, never blocking the writer's own
+ * mouse/touch handling). When a quiz completes, the ACCEPTED per-stroke draws
+ * (the final validated draw of each canonical stroke — mistake redraws are
+ * replaced by the accepted one) are scored against the canonical MMAH medians
+ * (src/lib/hw/scoring.ts) and ONE HwAttemptRow lands in db.hwAttempts:
+ * mode 'guided' with the model character visible, 'memory' when the quiz ran
+ * with "Show character" off (ghost outline only — writing from memory).
+ * No captured strokes → no row (nothing is fabricated); the classic attempt
+ * row above still records the FSRS evidence either way.
  */
 import * as React from 'react';
 import { ulid } from 'ulid';
@@ -23,6 +30,7 @@ import { dueCards } from '@/lib/fsrs/fsrs';
 import type { DueCard } from '@/lib/fsrs/fsrs';
 import { getItem, applyAttemptEvidence } from '@/lib/learner/model';
 import type { AttemptRow } from '@/lib/domain/types';
+import { scoreAttempt, type DrawnStroke } from '@/lib/hw/scoring';
 import { Button } from '@/components/ui/button';
 import { SectionLabel, Segmented, Toggle, Input } from '@/components/ui/controls';
 import { EmptyStateCard } from '@/components/ui/StateCards';
@@ -47,21 +55,17 @@ type DueEntry = { char: string; itemKey: string };
 
 export function GuidedPractice({
   onTargetChar,
-  initialChar,
 }: {
   onTargetChar: (char: string | null) => void;
-  /** /handwriting?char= deep link — preselect this character (first CJK char) */
-  initialChar?: string | null;
 }) {
-  const initialTarget = initialChar ? ([...initialChar].find((c) => CJK_RE.test(c)) ?? null) : null;
-  const [source, setSource] = React.useState<'due' | 'input' | 'hsk'>(initialTarget ? 'input' : 'due');
+  const [source, setSource] = React.useState<'due' | 'input' | 'hsk'>('due');
   const [dueList, setDueList] = React.useState<DueCard[] | null>(null);
   const [dueQueue, setDueQueue] = React.useState<DueEntry[] | null>(null);
   const [dueIdx, setDueIdx] = React.useState(0);
-  const [inputText, setInputText] = React.useState(initialTarget ?? '');
+  const [inputText, setInputText] = React.useState('');
   const [hskPool, setHskPool] = React.useState<string[] | null>(null);
   const [hskChar, setHskChar] = React.useState<string | null>(null);
-  const [target, setTarget] = React.useState<string | null>(initialTarget);
+  const [target, setTarget] = React.useState<string | null>(null);
   const [mode, setMode] = React.useState<'animate' | 'quiz'>('quiz');
   const [showChar, setShowChar] = React.useState(true);
   const [missing, setMissing] = React.useState(false);
@@ -74,6 +78,69 @@ export function GuidedPractice({
   const containerRef = React.useRef<HTMLDivElement | null>(null);
   const writerRef = React.useRef<HanziWriterInstance | null>(null);
   const skipTimerRef = React.useRef<number | null>(null);
+
+  // --- v5.5 passive stroke capture (pure observer behind Hanzi Writer) ----
+  /** every pointer stroke ended on the stage, in order (incl. mistake redraws). */
+  const endedStrokesRef = React.useRef<DrawnStroke[]>([]);
+  /** the ACCEPTED draw of each canonical stroke (mistake redraws replaced). */
+  const acceptedStrokesRef = React.useRef<DrawnStroke[]>([]);
+  const liveStrokeRef = React.useRef<DrawnStroke | null>(null);
+  /** Date.now() of the first pointerdown of the current quiz (duration start). */
+  const firstDownRef = React.useRef<number | null>(null);
+
+  const resetCapture = React.useCallback(() => {
+    endedStrokesRef.current = [];
+    acceptedStrokesRef.current = [];
+    liveStrokeRef.current = null;
+    firstDownRef.current = null;
+  }, []);
+
+  /** Keep the latest ended stroke as the accepted draw of canonical stroke `strokeNum`. */
+  const acceptCapturedStroke = React.useCallback((strokeNum: number) => {
+    const ended = endedStrokesRef.current;
+    if (!ended.length) return;
+    acceptedStrokesRef.current = [...acceptedStrokesRef.current.slice(0, strokeNum), ended[ended.length - 1]];
+  }, []);
+
+  // Pointer listeners on the STAGE CONTAINER (survives writer recreation — the
+  // writer renders inside this div). Passive observers only: Hanzi Writer keeps
+  // its own mouse/touch handling and input priority; we just mirror the points.
+  React.useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const localPoint = (e: PointerEvent) => {
+      const r = el.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    };
+    const onDown = (e: PointerEvent) => {
+      liveStrokeRef.current = [localPoint(e)];
+      if (firstDownRef.current === null) firstDownRef.current = Date.now();
+    };
+    const onMove = (e: PointerEvent) => {
+      const cur = liveStrokeRef.current;
+      if (!cur) return;
+      const p = localPoint(e);
+      const last = cur[cur.length - 1];
+      if (Math.hypot(p.x - last.x, p.y - last.y) >= 1.2) cur.push(p);
+    };
+    const onUp = () => {
+      const cur = liveStrokeRef.current;
+      liveStrokeRef.current = null;
+      if (cur && cur.length) endedStrokesRef.current.push(cur);
+    };
+    el.addEventListener('pointerdown', onDown, { passive: true });
+    el.addEventListener('pointermove', onMove, { passive: true });
+    el.addEventListener('pointerup', onUp, { passive: true });
+    el.addEventListener('pointercancel', onUp, { passive: true });
+    el.addEventListener('pointerleave', onUp, { passive: true });
+    return () => {
+      el.removeEventListener('pointerdown', onDown);
+      el.removeEventListener('pointermove', onMove);
+      el.removeEventListener('pointerup', onUp);
+      el.removeEventListener('pointercancel', onUp);
+      el.removeEventListener('pointerleave', onUp);
+    };
+  }, []);
 
   // theme change → rebuild the writer with the new palette
   React.useEffect(() => {
@@ -219,11 +286,54 @@ export function GuidedPractice({
     window.setTimeout(() => setToast(null), 4000);
   }, []);
 
+  /**
+   * v5.5 scoring ledger: score the completed quiz's accepted draws against the
+   * canonical medians and persist ONE HwAttemptRow. 'guided' with the model
+   * character visible, 'memory' when the quiz ran on the ghost outline only.
+   * No captured strokes → no row (honest: nothing was measured). Local-only;
+   * failures never surface (the FSRS attempt row above already succeeded).
+   */
+  const recordHwAttempt = React.useCallback(
+    async (character: string, modelVisible: boolean) => {
+      const drawn = acceptedStrokesRef.current;
+      if (drawn.length < 1) return; // no captured geometry → nothing to score honestly
+      try {
+        const graphic = await db.charGraphics.get(character);
+        if (!graphic?.md?.length) return; // no canonical geometry → cannot score
+        const durationMs = firstDownRef.current !== null ? Math.max(0, Date.now() - firstDownRef.current) : 0;
+        const mode = modelVisible ? 'guided' : 'memory';
+        const scores = scoreAttempt({
+          char: character,
+          drawn,
+          canonical: { medians: graphic.md, strokes: graphic.st?.length || graphic.md.length },
+          durationMs,
+          mode,
+        });
+        await db.hwAttempts.add({
+          id: ulid(),
+          char: character,
+          timestamp: Date.now(),
+          accuracyScore: scores.accuracyScore,
+          orderScore: scores.orderScore,
+          shapeScore: scores.shapeScore,
+          durationMs,
+          mode,
+          strokes: drawn.length,
+        });
+      } catch {
+        /* local scoring ledger only — never surface, never upload */
+      }
+    },
+    [],
+  );
+
   const startQuiz = React.useCallback(
     (writer: HanziWriterInstance) => {
+      resetCapture(); // fresh quiz → fresh capture + duration window
       setQuizProgress({ done: 0, mistakes: 0 });
       void writer.quiz({
         onCorrectStroke: (d) => {
+          acceptCapturedStroke(d.strokeNum); // mistake redraws → keep the accepted draw
           setQuizProgress({ done: d.strokeNum + 1, mistakes: d.totalMistakes });
         },
         onMistake: (d) => {
@@ -232,10 +342,13 @@ export function GuidedPractice({
         onComplete: (summary) => {
           setQuizDone({ mistakes: summary.totalMistakes });
           void recordQuizComplete(summary.character, summary.totalMistakes);
+          void recordHwAttempt(summary.character, showChar);
         },
       });
     },
-    [recordQuizComplete],
+    // showChar: mid-quiz toggles recreate the writer + restart the quiz anyway
+    // (writer effect dep), so the captured value is live for the whole quiz.
+    [recordQuizComplete, recordHwAttempt, resetCapture, acceptCapturedStroke, showChar],
   );
 
   // create / recreate the writer (target, mode, show-character or theme changed)
@@ -253,6 +366,7 @@ export function GuidedPractice({
     let cancelled = false;
     el.replaceChildren();
     setTotalStrokes(0);
+    resetCapture(); // target/mode/theme changed → previous capture is stale
 
     const run = async () => {
       const graphic = await db.charGraphics.get(target);

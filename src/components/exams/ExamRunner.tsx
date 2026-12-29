@@ -50,17 +50,6 @@ function firstUnanswered(list: ExamItem[]): number {
   return idx === -1 ? Math.max(0, list.length - 1) : idx;
 }
 
-/**
- * "Finish & grade" eligibility (UI/UX audit §12 MEDIUM): on the LAST section
- * the user may finish at any time — the exam contract states unanswered items
- * count as incorrect, so blanks in the final section must not lock the runner
- * into Abandon-or-wait-for-the-timer. The phase gate keeps the button inert
- * while a grading flight is already in progress ('finishing').
- */
-export function finishEligible(lastSection: boolean, phase: 'run' | 'finishing'): boolean {
-  return lastSection && phase === 'run';
-}
-
 export function ExamRunner({ initialRun }: { initialRun: ExamRunRow }) {
   const router = useRouter();
   const runId = initialRun.id;
@@ -647,7 +636,7 @@ export function ExamRunner({ initialRun }: { initialRun: ExamRunRow }) {
               Next section <span className="keycap ml-1">N</span>
             </Button>
           )}
-          {finishEligible(lastSection, phase) && (
+          {lastSection && phase === 'run' && (
             <Button
               variant="primary"
               size="sm"

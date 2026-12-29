@@ -1,14 +1,21 @@
 /**
- * Dexie schema v7 tests (workstream WS-DATA-LAYER):
- * the version(7) upgrade creates the 4 knowledge-layer tables — noteSections,
- * vocabGroups, aiEnrichments, passageAnalyses — with the contracted indexes,
- * drops nothing from v1..v6 (append-only upgrade), and round-trips every new
- * row type. fake-indexeddb + window global per tests/setup.ts.
+ * Dexie schema tests (originally WS-DATA-LAYER v7; extended for v8 + v9):
+ * the version(7) upgrade created the 4 knowledge-layer tables — noteSections,
+ * vocabGroups, aiEnrichments, passageAnalyses; version(8) added the lesson
+ * network graph (curriculumNodes, lessonRelations, new lesson indexes);
+ * version(9) added the AI orchestration tables (aiChatSessions,
+ * exclusionConfig). Every upgrade is append-only — nothing from v1..v8 is
+ * dropped — and the new row types round-trip. fake-indexeddb + window
+ * global per tests/setup.ts.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { db } from '@/lib/db/db';
 import type {
+  AiChatSessionRow,
   AiEnrichmentRow,
+  CurriculumNodeRow,
+  ExclusionConfigRow,
+  LessonRelationRow,
   NoteSectionRow,
   PassageAnalysisRow,
   VocabGroupRow,
@@ -19,16 +26,11 @@ const NOW = 1_700_000_000_000;
 /** Tables introduced by version(7) — the knowledge layer. */
 const NEW_V7_TABLES = ['noteSections', 'vocabGroups', 'aiEnrichments', 'passageAnalyses'] as const;
 
-/** Tables introduced by version(8) — the intelligent-learning-environment layer
- *  (lead-owned db v8; realigned here so the append-only upgrade stays provable). */
-const V8_TABLES = [
-  'curriculumNodes',
-  'lessonRelations',
-  'knowledgeEdges',
-  'tutorPlans',
-  'completionSummaries',
-  'practiceSessions',
-] as const;
+/** Tables introduced by version(8) — the lesson network graph. */
+const NEW_V8_TABLES = ['curriculumNodes', 'lessonRelations'] as const;
+
+/** Tables introduced by version(9) — AI orchestration. */
+const NEW_V9_TABLES = ['aiChatSessions', 'exclusionConfig'] as const;
 
 /** Every table that existed after v6 — the upgrade must keep them all. */
 const PRE_V7_TABLES = [
@@ -69,42 +71,111 @@ const PRE_V7_TABLES = [
 ] as const;
 
 beforeEach(async () => {
-  await Promise.all([db.noteSections.clear(), db.vocabGroups.clear(), db.aiEnrichments.clear(), db.passageAnalyses.clear()]);
+  await Promise.all([
+    db.noteSections.clear(),
+    db.vocabGroups.clear(),
+    db.aiEnrichments.clear(),
+    db.passageAnalyses.clear(),
+    db.curriculumNodes.clear(),
+    db.lessonRelations.clear(),
+    db.aiChatSessions.clear(),
+    db.exclusionConfig.clear(),
+  ]);
 });
 
-describe('db v7 — upgrade creates the knowledge-layer tables', () => {
-  it('opens at version 8 (v7 upgrade kept, v8 additive on top)', async () => {
+describe('db schema — upgrade creates every layer table (v7 + v8 + v9 + v10)', () => {
+  it('opens at version 10 (relay loop + hw scoring)', async () => {
     await db.open();
     expect(db.isOpen()).toBe(true);
-    expect(db.verno).toBe(8);
+    expect(db.verno).toBe(10);
   });
 
-  it('creates the 4 new tables and drops none of the v1..v6 tables', async () => {
+  it('creates every new table and drops none of the v1..v8 tables', async () => {
     await db.open();
     const names = db.tables.map((t) => t.name).sort();
     for (const t of NEW_V7_TABLES) expect(names).toContain(t);
     for (const t of PRE_V7_TABLES) expect(names).toContain(t);
-    for (const t of V8_TABLES) expect(names).toContain(t);
-    // 28 pre-existing + 4 v7 knowledge tables + 6 v8 environment tables = 38 tables
-    expect(names).toHaveLength(PRE_V7_TABLES.length + NEW_V7_TABLES.length + V8_TABLES.length);
+    for (const t of NEW_V8_TABLES) expect(names).toContain(t);
+    for (const t of NEW_V9_TABLES) expect(names).toContain(t);
+    // v10 (V5 relay loop + v5.5 handwriting scoring): 2 additive tables
+    const NEW_V10_TABLES = ['aiRelaySessions', 'hwAttempts'];
+    for (const t of NEW_V10_TABLES) expect(names).toContain(t);
+    expect(names).toHaveLength(
+      PRE_V7_TABLES.length + NEW_V7_TABLES.length + NEW_V8_TABLES.length + NEW_V9_TABLES.length + NEW_V10_TABLES.length,
+    );
   });
 
-  it('declares the contracted indexes on each new table', async () => {
+  it('declares the contracted indexes on the v8/v9 tables', async () => {
     await db.open();
-    expect(db.noteSections.schema.primKey.keyPath).toBe('id');
-    expect(db.vocabGroups.schema.primKey.keyPath).toBe('id');
-    expect(db.aiEnrichments.schema.primKey.keyPath).toBe('id');
-    expect(db.passageAnalyses.schema.primKey.keyPath).toBe('id');
+    expect(db.curriculumNodes.schema.primKey.keyPath).toBe('id');
+    expect(db.lessonRelations.schema.primKey.keyPath).toBe('id');
+    expect(db.aiChatSessions.schema.primKey.keyPath).toBe('id');
+    expect(db.exclusionConfig.schema.primKey.keyPath).toBe('key');
 
     const idx = (t: (typeof db.tables)[number]) => t.schema.indexes.map((i) => i.name).sort();
-    expect(idx(db.noteSections)).toEqual(['updatedAt']);
-    expect(idx(db.vocabGroups)).toEqual(['sectionId', 'updatedAt']);
-    expect(idx(db.aiEnrichments)).toEqual(['[targetType+targetKey]', 'updatedAt']);
-    expect(idx(db.passageAnalyses)).toEqual(['passageId', 'updatedAt']);
+    expect(idx(db.curriculumNodes)).toEqual(['kind', 'order', 'parentId', 'track']);
+    expect(idx(db.lessonRelations)).toEqual(['[fromLessonId+toLessonId]', 'fromLessonId', 'relationType', 'toLessonId']);
+    expect(idx(db.aiChatSessions)).toEqual(['createdAt', 'lastSyncedAt', 'providerLabel']);
+    expect(idx(db.exclusionConfig)).toEqual([]);
+    // v10: relay sessions + handwriting attempts
+    expect(db.aiRelaySessions.schema.primKey.keyPath).toBe('id');
+    expect(db.hwAttempts.schema.primKey.keyPath).toBe('id');
+    expect(idx(db.aiRelaySessions)).toEqual(['status', 'updatedAt']);
+    expect(idx(db.hwAttempts)).toEqual(['char', 'timestamp']);
+    // v8 added difficulty/batchId lesson indexes for the Network Graph filters
+    expect(idx(db.lessons)).toContain('difficulty');
+    expect(idx(db.lessons)).toContain('batchId');
+  });
 
-    // the compound index is a real 2-column key path on the aiEnrichments rows
-    const compound = db.aiEnrichments.schema.indexes.find((i) => i.name === '[targetType+targetKey]');
-    expect(compound?.keyPath).toEqual(['targetType', 'targetKey']);
+  it('round-trips v8/v9 rows: curriculum node, lesson relation, chat session, exclusion config', async () => {
+    const node: CurriculumNodeRow = {
+      id: 'node-1',
+      parentId: null,
+      kind: 'chapter',
+      title: 'Chapter 1 — Directions',
+      track: 'ai-path',
+      order: 1,
+      attachLessonIds: ['lt_1'],
+      createdAt: 1,
+      updatedAt: 2,
+    };
+    await db.curriculumNodes.put(node);
+    expect(await db.curriculumNodes.get('node-1')).toEqual(node);
+
+    const rel: LessonRelationRow = {
+      id: 'rel-1',
+      fromLessonId: 'lt_1',
+      toLessonId: 'lt_2',
+      relationType: 'prerequisite',
+      batchId: 'batch-1',
+      createdAt: 3,
+    };
+    await db.lessonRelations.put(rel);
+    expect(await db.lessonRelations.get('rel-1')).toEqual(rel);
+    expect(await db.lessonRelations.where('fromLessonId').equals('lt_1').count()).toBe(1);
+
+    const session: AiChatSessionRow = {
+      id: 'chat-1',
+      name: 'ChatGPT Main',
+      providerLabel: 'ChatGPT',
+      isActive: true,
+      isInitialized: false,
+      createdAt: 4,
+    };
+    await db.aiChatSessions.put(session);
+    expect(await db.aiChatSessions.get('chat-1')).toEqual(session);
+    // boolean flags are row fields (not IndexedDB-indexable) — filter in JS
+    const all = await db.aiChatSessions.toArray();
+    expect(all.filter((s) => s.isActive).length).toBe(1);
+
+    const excl: ExclusionConfigRow = {
+      key: 'do-not-reteach',
+      enabled: true,
+      autoIncludeMastered: true,
+      items: [{ id: 'ex-1', key: '对…来说', kind: 'grammar', enabled: true, addedBy: 'user', addedAt: 5 }],
+    };
+    await db.exclusionConfig.put(excl);
+    expect(await db.exclusionConfig.get('do-not-reteach')).toEqual(excl);
   });
 });
 

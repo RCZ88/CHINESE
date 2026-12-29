@@ -11,6 +11,7 @@
 import * as React from 'react';
 import { Toaster } from '@/components/notes/toast';
 import { Segmented, SectionLabel } from '@/components/ui/controls';
+import { HanziChrome } from '@/components/ui/HanziChrome';
 import { KnowledgeTab } from '@/components/context/KnowledgeTab';
 import { ImportTab } from '@/components/context/ImportTab';
 import { ExportTab } from '@/components/context/ExportTab';
@@ -23,11 +24,22 @@ export default function ContextPage() {
 
   return (
     <div className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-      {/* Architectural header */}
+      {/* Architectural header — v5.5 bilingual page title lockup, 语境库 /
+          Context Management */}
       <header className="flex flex-col gap-2 border-b border-hairline pb-5">
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-[24px] font-semibold leading-tight text-ink">Context Management</h1>
-          <span className="rounded-chip border border-jade/40 bg-jade-soft px-1.5 py-0.5 font-mono text-[10px] text-jade">
+        <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2">
+          <div>
+            <div
+              className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em]"
+              style={{ color: 'var(--accent-gold)' }}
+            >
+              Context Store · 语境库
+            </div>
+            <div className="mt-2">
+              <HanziChrome hanzi="语境库" en="Context Management" size={26} />
+            </div>
+          </div>
+          <span className="shrink-0 rounded-chip border border-jade/40 bg-jade-soft px-1.5 py-0.5 font-mono text-[10px] text-jade">
             HANZI_LAB_CONTEXT v1 · Local-First
           </span>
         </div>

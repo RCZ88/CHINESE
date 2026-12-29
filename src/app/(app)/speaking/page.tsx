@@ -11,18 +11,16 @@
  * recovery states; anchors to a lesson via ?lesson=<id>.
  *
  * Deep links: ?q=<sentence> → Studio B seeded with that sentence (e.g. from a
- * lesson "practice aloud" link); ?chars=回,家,到 (comma list) → Studio B seeded
- * with a multi-character tone-sequence session — the chars are joined with
- * spaces and fed through the same ?q= flow SentenceStudio consumes (each
- * character becomes one per-syllable pinyin chip on one practice page);
- * ?lesson=<id> → Studio C anchored to that lesson's targets.
+ * lesson "practice aloud" link); ?lesson=<id> → Studio C anchored to that
+ * lesson's targets.
  */
 import * as React from 'react';
 import { useSearchParams } from 'next/navigation';
 import { allProviders } from '@/lib/providers/registry';
 import type { ProviderStatus } from '@/lib/providers/registry';
 import { ProviderStatusBanner } from '@/components/ui/StateCards';
-import { Segmented, SectionLabel } from '@/components/ui/controls';
+import { Segmented } from '@/components/ui/controls';
+import { HanziChrome } from '@/components/ui/HanziChrome';
 import { TonePairTrainer } from '@/components/speaking/TonePairTrainer';
 import { SentenceStudio } from '@/components/speaking/SentenceStudio';
 import { AiSpeakingPractice } from '@/components/speaking/AiSpeakingPractice';
@@ -31,34 +29,12 @@ import { db } from '@/lib/db/db';
 type Studio = 'trainer' | 'sentence' | 'ai';
 const STUDIO_KINDS: ProviderStatus['kind'][] = ['tts', 'pitch', 'asr'];
 
-const CJK_RE = /[\u4e00-\u9fff]/;
-
-/**
- * ?chars=回,家,到 → "回 家 到": split on separators, keep the CJK characters,
- * join with spaces (SentenceStudio's per-syllable pinyin extraction filters
- * to CJK, so the spaces are visual grouping in the free-text field). An empty
- * / non-CJK list returns null — no fabricated session.
- */
-function charsParamToText(raw: string | null): string | null {
-  if (!raw) return null;
-  const chars = raw
-    .split(/[,，\s]+/)
-    .map((c) => c.trim())
-    .filter((c) => CJK_RE.test(c));
-  if (chars.length === 0) return null;
-  return chars.join(' ');
-}
-
 function SpeakingWorkspace() {
   const sp = useSearchParams();
   const q = sp.get('q');
-  const charsText = charsParamToText(sp.get('chars'));
   const lessonParam = sp.get('lesson');
-  // ?q= and ?chars= both seed the Sentence Studio (?q= wins — it is the more
-  // explicit sentence-level deep link)
-  const initialText = q ?? charsText;
 
-  const [studio, setStudio] = React.useState<Studio>(() => (lessonParam ? 'ai' : initialText ? 'sentence' : 'trainer'));
+  const [studio, setStudio] = React.useState<Studio>(() => (lessonParam ? 'ai' : q ? 'sentence' : 'trainer'));
   const [providers, setProviders] = React.useState<ProviderStatus[] | null>(null);
   const [lessonLink, setLessonLink] = React.useState<Parameters<typeof AiSpeakingPractice>[0]['lessonLink']>(null);
 
@@ -102,11 +78,19 @@ function SpeakingWorkspace() {
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6">
-      <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
+      {/* v5.5 bilingual page title lockup — 音律 / Speaking & Tones */}
+      <header className="mb-4 flex flex-wrap items-end justify-between gap-3 border-b border-hairline pb-5">
         <div>
-          <SectionLabel>Speaking</SectionLabel>
-          <h1 className="text-[18px] font-semibold leading-tight text-ink">Speaking &amp; Tone Studio</h1>
-          <p className="mt-1 max-w-xl text-xs leading-relaxed text-ink-2">
+          <div
+            className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em]"
+            style={{ color: 'var(--accent-gold)' }}
+          >
+            Acoustics &amp; Tones · 音律
+          </div>
+          <div className="mt-2">
+            <HanziChrome hanzi="音律" en="Speaking & Tones" size={26} />
+          </div>
+          <p className="mt-2 max-w-xl text-xs leading-relaxed text-ink-2">
             Tone-pair matrix training with a live confusion heatmap, sentence practice with speaker-relative Chao pitch
             contours, and AI-generated speaking drills you can edit and save. Pitch analysis is advisory, not an
             authoritative score.
@@ -132,7 +116,7 @@ function SpeakingWorkspace() {
       </div>
 
       {studio === 'trainer' ? <TonePairTrainer /> : null}
-      {studio === 'sentence' ? <SentenceStudio initialText={initialText} /> : null}
+      {studio === 'sentence' ? <SentenceStudio initialText={q} /> : null}
       {studio === 'ai' ? <AiSpeakingPractice lessonLink={lessonLink} /> : null}
     </div>
   );

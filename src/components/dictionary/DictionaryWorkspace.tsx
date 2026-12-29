@@ -1,35 +1,37 @@
 'use client';
 
 /**
- * DictionaryWorkspace — Character Lab (62/38 split).
+ * DictionaryWorkspace — Character Lab 字海 (62/38 split).
  *
  * Left: large autofocus search (hanzi / numbered or tone-marked pinyin /
- * English), All|Words|Characters mode segments, index status caption, word
- * result rows + Tian-Zi-Ge character grid. Right dock: word/character detail
- * with in-panel navigation history (back button). ?q= and ?grammar= URL
- * params from the CommandPalette are honored — ?grammar=<key> opens the
- * GrammarInspector for that pattern in the same dock (the grammar bank
- * itself ships with lessons; the inspector assembles it).
+ * English), the v5.5 multi-hanzi breakdown strip (one tile per unique CJK
+ * character of the query — mastery dot + char + pinyin, click to inspect),
+ * All|Words|Characters mode segments, index status caption, word result rows
+ * + Tian-Zi-Ge character grid. Right dock: word/character detail with in-panel
+ * navigation history (back button) — the deep-dive (深究) lives there, never
+ * on the rows. ?q= and ?grammar= URL params from the CommandPalette are
+ * honored (grammar patterns get an honest notice — the grammar bank ships
+ * with lessons, not the dictionary).
  */
 import * as React from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ArrowLeft, Search } from 'lucide-react';
 import { ensureIndex, getExamples, indexSize, search, type CharSearchHit } from '@/lib/dictionary/dictionary';
+import { extractHanzi, UI_LEXICON_CHARS } from '@/lib/hanzi-chrome/lexicon';
+import { pinyinForText } from '@/lib/pinyin/pinyin';
 import { Segmented, SectionLabel } from '@/components/ui/controls';
 import { Button } from '@/components/ui/button';
 import { DockedInspector } from '@/components/ui/DockedInspector';
-import { EmptyStateCard } from '@/components/ui/StateCards';
+import { EmptyStateCard, OfflineBanner } from '@/components/ui/StateCards';
 import { WordResultsList, type WordHit } from '@/components/dictionary/WordResultsList';
 import { CharResultsGrid } from '@/components/dictionary/CharResultsGrid';
 import { WordDetail } from '@/components/dictionary/WordDetail';
 import { CharDetailCore } from '@/components/dictionary/CharDetailCore';
-import { GrammarInspector } from '@/components/inspector/GrammarInspector';
+import { learnerStateDotColor, useCharStates } from '@/components/dictionary/dictShared';
 import { cn } from '@/lib/utils';
 
-type DetailTarget =
-  | { kind: 'word' | 'char'; value: string; /** WS4: open the entry with the AI Deep Dive exchange auto-opened */ deepDive?: boolean }
-  | { kind: 'grammar'; value: string };
+type DetailTarget = { kind: 'word' | 'char'; value: string };
 type SearchModeLocal = 'all' | 'words' | 'characters';
 
 export function DictionaryWorkspace() {
@@ -60,11 +62,10 @@ export function DictionaryWorkspace() {
 
   // URL params (this subtree is Suspense-wrapped → client-rendered, so the
   // first render already has the real URL): ?q= fills the search once and on
-  // later navigations; ?grammar=<key> opens the GrammarInspector for that
-  // pattern in the detail dock (pushed onto the same navigation stack, so a
-  // later ?grammar= change adds an entry — Back returns to the previous one).
+  // later navigations; ?grammar= shows an honest notice (grammar bank ships
+  // with lessons, not the dictionary index).
   const urlQ = sp.get('q');
-  const grammarParam = sp.get('grammar');
+  const grammarNotice = sp.get('grammar');
   const [query, setQuery] = React.useState(urlQ ?? '');
   const [seenUrlQ, setSeenUrlQ] = React.useState<string | null>(urlQ);
   if (seenUrlQ !== urlQ) {
@@ -88,26 +89,14 @@ export function DictionaryWorkspace() {
     [debounced, mode],
   );
 
-  // detail navigation stack (in-panel with back). A ?grammar= deep link seeds
-  // the stack with the grammar target; later grammar-param changes push a new
-  // entry (render-phase adjust, the seenUrlQ pattern above).
-  const [stack, setStack] = React.useState<DetailTarget[]>(() =>
-    grammarParam ? [{ kind: 'grammar', value: grammarParam }] : [],
-  );
-  const [seenGrammar, setSeenGrammar] = React.useState<string | null>(grammarParam);
-  if (seenGrammar !== grammarParam) {
-    setSeenGrammar(grammarParam);
-    if (grammarParam) setStack((s) => [...s, { kind: 'grammar', value: grammarParam }]);
-  }
+  // detail navigation stack (in-panel with back)
+  const [stack, setStack] = React.useState<DetailTarget[]>([]);
   const target = stack.length ? stack[stack.length - 1] : null;
-  function openWord(word: string, opts: { deepDive?: boolean } = {}) {
-    setStack((s) => [...s, { kind: 'word', value: word, deepDive: opts.deepDive }]);
+  function openWord(word: string) {
+    setStack((s) => [...s, { kind: 'word', value: word }]);
   }
   function openChar(char: string) {
     setStack((s) => [...s, { kind: 'char', value: char }]);
-  }
-  function openGrammar(key: string) {
-    setStack((s) => [...s, { kind: 'grammar', value: key }]);
   }
   function back() {
     setStack((s) => s.slice(0, -1));
@@ -121,6 +110,12 @@ export function DictionaryWorkspace() {
   const showWords = mode !== 'characters';
   const showChars = mode !== 'words';
   const hasContent = (showWords && words.length > 0) || (showChars && chars.length > 0);
+
+  // v5.5 multi-hanzi breakdown strip — one tile per UNIQUE CJK character of
+  // the query, in first-appearance order (我想学习中文 → 6 tiles). Rendered
+  // whenever 2+ unique characters are typed, even alongside exact word hits.
+  const stripChars = React.useMemo(() => (debounced ? extractHanzi(debounced) : []), [debounced]);
+  const charStates = useCharStates(stripChars);
 
   return (
     <div className="flex h-full flex-col">
@@ -137,6 +132,44 @@ export function DictionaryWorkspace() {
             className="h-10 min-w-0 flex-1 rounded-card border border-strong bg-canvas px-3 text-[15px] text-ink placeholder:text-ink-3 focus:border-strong focus:outline-none"
           />
         </div>
+        {/* 拆字 breakdown strip — one tile per unique CJK character of the query */}
+        {stripChars.length >= 2 && (
+          <div
+            className="mt-2 flex flex-wrap items-center gap-1.5"
+            aria-label="Query breakdown — one tile per character"
+          >
+            <span className="micro-label text-ink-3">拆字 · Breakdown</span>
+            {stripChars.map((c) => {
+              // render-cheap per-char pinyin: curated chrome lexicon first,
+              // pinyin-pro fallback second — no async lookups on this path
+              const py = UI_LEXICON_CHARS[c]?.py ?? pinyinForText(c, 'tone').join(' ');
+              const active = target?.kind === 'char' && target.value === c;
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => openChar(c)}
+                  aria-pressed={active}
+                  aria-label={`Inspect character ${c}${py ? ` (${py})` : ''}`}
+                  title={`Inspect ${c} in the character detail panel — same as clicking it in the grid`}
+                  className={cn(
+                    'state-change inline-flex cursor-pointer items-center gap-[5px] rounded-[3px] border bg-subtle px-2 py-1',
+                    active ? 'border-cinnabar' : 'border-hairline hover:border-cinnabar',
+                  )}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="h-1.5 w-1.5 shrink-0 rounded-full"
+                    style={{ background: learnerStateDotColor(charStates.get(c)) }}
+                    title={`learner state: ${charStates.get(c) ?? 'unseen'}`}
+                  />
+                  <span className="font-hanzi text-[16px] font-semibold leading-none text-ink">{c}</span>
+                  <span className="font-mono text-[9.5px] text-ink-3">{py || '·'}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
           <Segmented
             value={mode}
@@ -156,11 +189,12 @@ export function DictionaryWorkspace() {
                 : 'building index…'}
           </span>
         </div>
-        {grammarParam && target?.kind === 'grammar' && (
-          <p className="mt-2 text-[11px] leading-relaxed text-ink-3" role="status">
-            Grammar pattern “{grammarParam}” — opened in the detail panel. Grammar records ship with lessons (Learn), not
-            the dictionary index.
-          </p>
+        {grammarNotice && (
+          <div className="mt-2">
+            <OfflineBanner
+              message={`Grammar pattern: ${grammarNotice} — the grammar bank ships with lessons (Learn), not the dictionary index.`}
+            />
+          </div>
         )}
       </div>
 
@@ -201,7 +235,7 @@ export function DictionaryWorkspace() {
                 <section aria-label="Word results">
                   <SectionLabel>Words · {words.length}</SectionLabel>
                   <div className="mt-2">
-                    <WordResultsList hits={words} onOpen={openWord} onDeepDive={(w) => openWord(w, { deepDive: true })} />
+                    <WordResultsList hits={words} onOpen={openWord} />
                   </div>
                 </section>
               )}
@@ -222,7 +256,7 @@ export function DictionaryWorkspace() {
           <DockedInspector
             open={target !== null}
             onClose={closeDock}
-            title={target ? `${target.kind === 'word' ? 'Word' : target.kind === 'char' ? 'Character' : 'Grammar'} · ${target.value}` : 'Detail'}
+            title={target ? `${target.kind === 'word' ? 'Word' : 'Character'} · ${target.value}` : 'Detail'}
             className="h-full w-full"
           >
             {target && (
@@ -234,12 +268,10 @@ export function DictionaryWorkspace() {
                     </Button>
                   </div>
                 )}
-                {target.kind === 'grammar' ? (
-                  <GrammarInspector patternKey={target.value} onOpenPattern={openGrammar} />
-                ) : target.kind === 'word' && target.value.length > 1 ? (
-                  <WordDetail word={target.value} onOpenWord={openWord} onOpenChar={openChar} autoDeepDive={target.deepDive === true} />
+                {target.kind === 'word' && target.value.length > 1 ? (
+                  <WordDetail word={target.value} onOpenWord={openWord} onOpenChar={openChar} />
                 ) : (
-                  <CharDetailCore char={target.value} plateSize={160} onOpenWord={openWord} />
+                  <CharDetailCore char={target.value} onOpenWord={openWord} />
                 )}
               </div>
             )}
