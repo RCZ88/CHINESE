@@ -21,7 +21,7 @@ export function MorphTransformsBlock({ block }: { block: MorphBlock }) {
 
       <ul className="space-y-2">
         {block.transforms.map((t, i) => (
-          <li key={i} className="sheet-tactile rounded-card border border-hairline bg-surface px-3 py-2.5">
+          <li key={i} className="glass-card px-3 py-2.5">
             <div className="flex items-center gap-2">
               <span className="font-hanzi text-[16px] text-ink-2">{block.base}</span>
               <ArrowRight size={13} className="shrink-0 text-ink-3" aria-hidden />

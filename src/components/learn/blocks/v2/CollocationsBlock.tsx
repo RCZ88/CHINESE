@@ -20,7 +20,7 @@ export function CollocationsBlock({ block }: { block: CollocationsBlock }) {
 
       <ul className="space-y-2">
         {block.collocations.map((c, i) => (
-          <li key={i} className="sheet-tactile rounded-card border border-hairline bg-surface px-3 py-2.5">
+          <li key={i} className="glass-card px-3 py-2.5">
             <div className="flex items-start gap-2">
               <SpeakerButton text={c.example} label={`Play ${c.example}`} />
               <div className="min-w-0 flex-1">

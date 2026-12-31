@@ -217,9 +217,12 @@ function LearnExplorer() {
       />
 
       {/* the explorer workspace — ≥80% of the viewport, internal pan/scroll;
-          the node inspector docks right beside whichever view is active */}
+          the node inspector docks right beside whichever view is active.
+          V5.7: the active view re-mounts under a key so switching network /
+          skill tree / database crossfades (scene-swap, 160ms) instead of
+          hard-swapping — exempt under v1 + reduced motion via globals.css. */}
       <div className="flex min-h-[420px] flex-1 gap-2.5">
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div key={view} className="scene-swap flex min-h-0 min-w-0 flex-1 flex-col">
           {!ready ? (
             <div
               role="status"
@@ -294,8 +297,16 @@ function LearnExplorer() {
 
 export default function LearnPage() {
   return (
-    <ToastProvider>
-      <LearnExplorer />
-    </ToastProvider>
+    <React.Suspense
+      fallback={
+        <div className="mx-auto w-full max-w-[980px] px-4 py-8 sm:px-6">
+          <div className="skeleton h-40 w-full rounded-card" />
+        </div>
+      }
+    >
+      <ToastProvider>
+        <LearnExplorer />
+      </ToastProvider>
+    </React.Suspense>
   );
 }

@@ -178,6 +178,8 @@ describe('buildTransferBriefing', () => {
       id: 'rel_1',
       fromLessonId: 'les_topo',
       toLessonId: 'les_topo2',
+      relation: 'continuation',
+
       relationType: 'continuation',
       createdAt: 1,
     });

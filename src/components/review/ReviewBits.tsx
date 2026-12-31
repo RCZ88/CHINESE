@@ -67,7 +67,7 @@ export function ExplainStrip({ card }: { card: DueCard }) {
 export function SessionHeader({ index, total }: { index: number; total: number }) {
   const pct = total > 0 ? (index / total) * 100 : 0;
   return (
-    <div className="flex shrink-0 items-center gap-3 border-b border-hairline bg-surface px-4 py-2 sm:px-6">
+    <div className="glass-nav flex shrink-0 items-center gap-3 border-b border-hairline px-4 py-2 sm:px-6">
       <span className="shrink-0 font-mono text-[13px] font-medium text-ink tabular-nums">
         {index} / {total}
       </span>

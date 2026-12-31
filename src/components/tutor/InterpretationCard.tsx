@@ -58,7 +58,7 @@ function SelectShell({
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
         aria-label={label}
-        className="h-9 w-full rounded-card border border-hairline bg-surface px-2.5 text-[13px] text-ink transition-colors duration-100 focus:border-strong"
+        className="h-9 w-full glass-card px-2.5 text-[13px] text-ink transition-colors duration-100 focus:border-strong"
       >
         {children}
       </select>
@@ -85,7 +85,7 @@ export function InterpretationCard({
   const { plan } = result;
   return (
     <section
-      className="rounded-card border border-hairline bg-surface p-4 sm:p-5"
+      className="glass-card p-4 sm:p-5"
       aria-labelledby="interpretation-h"
       aria-busy={busy || undefined}
     >

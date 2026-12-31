@@ -46,7 +46,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             key={t.id}
             role="status"
             className={cn(
-              'state-change max-w-md rounded-card border px-3 py-2 text-xs leading-relaxed',
+              'toast-rise state-change max-w-md rounded-card border px-3 py-2 text-xs leading-relaxed',
               toneClasses[t.tone],
             )}
           >

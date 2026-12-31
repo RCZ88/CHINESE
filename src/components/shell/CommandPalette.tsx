@@ -1,8 +1,13 @@
 'use client';
 
 /**
- * Global command palette (cmdk) — instant offline search across hanzi, words,
- * pinyin, grammar patterns and saved notes. Cmd/Ctrl+K.
+ * Global command palette (cmdk) — V5.8 §1.7 NAVIGATION-FIRST ranking.
+ *
+ * While typing, "Pages & Navigation (页面导航)" is ALWAYS the first rendered
+ * group (ranked by the pure rankNavResults helper: English label, Chinese
+ * title, pinyin and aliases all match). "Vocabulary & Lessons (词条与课程)"
+ * (dictionary + notes + grammar patterns) renders strictly underneath.
+ * Full keyboard navigation (↑ ↓ Enter Esc) is cmdk's own.
  */
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
@@ -11,20 +16,7 @@ import { Command } from 'cmdk';
 import { db } from '@/lib/db/db';
 import { search as dictionarySearch } from '@/lib/dictionary/dictionary';
 import { useUi } from '@/lib/settings/store';
-import { cn } from '@/lib/utils';
-
-const NAV_ITEMS = [
-  { href: '/', label: 'Dashboard' },
-  { href: '/review', label: 'Review session' },
-  { href: '/learn', label: 'Learn — curriculum & lesson studio' },
-  { href: '/reader', label: 'Intelligent Reader' },
-  { href: '/dictionary', label: 'Dictionary & Character Lab' },
-  { href: '/notes', label: 'Notes & Knowledge Ingestion' },
-  { href: '/handwriting', label: 'Handwriting & Stroke Practice Lab' },
-  { href: '/speaking', label: 'Speaking & Tone Studio' },
-  { href: '/progress', label: 'Progress & Auditable Learner Model' },
-  { href: '/settings', label: 'Settings, Providers & Data Sovereignty' },
-];
+import { navGroupItems } from '@/lib/nav/paletteSearch';
 
 const GRAMMAR_PATTERNS = [
   { id: 'gp-ba', label: '把 sentence (把字句)', href: '/dictionary?grammar=gp-ba' },
@@ -36,6 +28,9 @@ const GRAMMAR_PATTERNS = [
   { id: 'gp-le', label: '了 change of state', href: '/dictionary?grammar=gp-le' },
   { id: 'gp-guo', label: '过 experiential aspect', href: '/dictionary?grammar=gp-guo' },
 ];
+
+const GROUP_HEADING_CLASS =
+  '[&_[cmdk-group-heading]]:seal-label [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-ink-3';
 
 export function CommandPalette() {
   const router = useRouter();
@@ -105,29 +100,70 @@ export function CommandPalette() {
     router.push(href);
   };
 
+  // pages group is ALWAYS first — the palette's navigation-first contract
+  const pageItems = React.useMemo(() => navGroupItems(query), [query]);
+  const grammarItems = React.useMemo(
+    () => GRAMMAR_PATTERNS.filter((g) => !query.trim() || g.label.toLowerCase().includes(query.toLowerCase())).slice(0, 5),
+    [query],
+  );
+
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-[12vh]" role="dialog" aria-label="Command palette">
+    <div className="fixed inset-0 z-[60] flex items-start justify-center pt-[12vh]" role="dialog" aria-label="Command palette">
       <div className="absolute inset-0 bg-black/25" onClick={() => setOpen(false)} />
-      <div className="sheet-tactile relative z-10 w-full max-w-lg overflow-hidden rounded-card border border-strong bg-surface">
-        <Command label="Global search" loop shouldFilter={false} className="[&_[cmdk-input]]:outline-none">
+      <div className="glass-strong relative z-10 w-full max-w-lg overflow-hidden rounded-card border border-strong" data-testid="cmdk-palette">
+        <Command
+          label="Global search"
+          loop
+          shouldFilter={false}
+          className="[&_[cmdk-input]]:outline-none"
+          onKeyDown={(e: React.KeyboardEvent) => {
+            // full keyboard navigation: ↑ ↓ Enter are cmdk's own; Esc closes
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              setOpen(false);
+            }
+          }}
+        >
           <div className="flex items-center gap-2 border-b border-hairline px-3">
             <span className="keycap">⌘K</span>
             <Command.Input
               autoFocus
               value={query}
               onValueChange={setQuery}
-              placeholder="Search hanzi, words, pinyin, grammar, notes…"
+              placeholder="Search pages, hanzi, words, pinyin, grammar, notes…"
               className="h-12 flex-1 bg-transparent text-sm text-ink placeholder:text-ink-3 focus:outline-none"
             />
           </div>
-          <Command.List className="max-h-[52vh] overflow-y-auto p-1.5">
+          <Command.List className="max-h-[56vh] overflow-y-auto p-1.5">
             <Command.Empty className="px-3 py-6 text-center text-xs text-ink-3">
               No matches — the local dictionary index builds on first launch (Settings → Data &amp; Backup).
             </Command.Empty>
 
+            {/* GROUP 1 — Pages & Navigation (页面导航) — always rendered first */}
+            <Command.Group
+              heading="Pages & Navigation · 页面导航"
+              className={GROUP_HEADING_CLASS}
+              data-testid="cmdk-pages-group"
+            >
+              {pageItems.map((n) => (
+                <Command.Item
+                  key={n.href}
+                  value={`nav ${n.label} ${n.zh} ${n.py} ${n.aliases.join(' ')}`}
+                  onSelect={() => go(n.href)}
+                  className="flex cursor-pointer items-center gap-3 rounded-card px-2 py-1.5 text-[13px] text-ink-2 data-[selected=true]:bg-subtle"
+                >
+                  <n.icon size={14} className="shrink-0 text-ink-3" />
+                  <span className="shrink-0 font-hanzi text-[13px] font-semibold text-ink">{n.zh}</span>
+                  <span className="min-w-0 flex-1 truncate">{n.label}</span>
+                  <span className="shrink-0 font-mono text-[10px] text-ink-3">{n.href}</span>
+                </Command.Item>
+              ))}
+            </Command.Group>
+
+            {/* GROUP 2 — Vocabulary & Lessons (词条与课程) */}
             {dictHits.length > 0 && (
-              <Command.Group heading="Dictionary" className="[&_[cmdk-group-heading]]:seal-label [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-ink-3">
+              <Command.Group heading="Vocabulary & Lessons · 词条与课程" className={GROUP_HEADING_CLASS}>
                 {dictHits.map((h) => (
                   <Command.Item
                     key={`dict-${h.s}`}
@@ -146,38 +182,24 @@ export function CommandPalette() {
               </Command.Group>
             )}
 
-            {query.trim().length === 0 && (
-              <Command.Group heading="Navigate" className="[&_[cmdk-group-heading]]:seal-label [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-ink-3">
-                {NAV_ITEMS.map((n) => (
+            {grammarItems.length > 0 && (
+              <Command.Group heading="Grammar patterns" className={GROUP_HEADING_CLASS}>
+                {grammarItems.map((g) => (
                   <Command.Item
-                    key={n.href}
-                    value={`nav ${n.label}`}
-                    onSelect={() => go(n.href)}
+                    key={g.id}
+                    value={`grammar ${g.label}`}
+                    onSelect={() => go(g.href)}
                     className="flex cursor-pointer items-center gap-3 rounded-card px-2 py-1.5 text-[13px] text-ink-2 data-[selected=true]:bg-subtle"
                   >
-                    {n.label}
-                    <span className="ml-auto font-mono text-[10px] text-ink-3">{n.href}</span>
+                    {g.label}
+                    <span className="ml-auto font-mono text-[10px] text-ink-3">grammar</span>
                   </Command.Item>
                 ))}
               </Command.Group>
             )}
 
-            <Command.Group heading="Grammar patterns" className="[&_[cmdk-group-heading]]:seal-label [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-ink-3">
-              {GRAMMAR_PATTERNS.filter((g) => !query.trim() || g.label.toLowerCase().includes(query.toLowerCase())).slice(0, 5).map((g) => (
-                <Command.Item
-                  key={g.id}
-                  value={`grammar ${g.label}`}
-                  onSelect={() => go(g.href)}
-                  className="flex cursor-pointer items-center gap-3 rounded-card px-2 py-1.5 text-[13px] text-ink-2 data-[selected=true]:bg-subtle"
-                >
-                  {g.label}
-                  <span className="ml-auto font-mono text-[10px] text-ink-3">grammar</span>
-                </Command.Item>
-              ))}
-            </Command.Group>
-
             {noteHits.length > 0 && (
-              <Command.Group heading="Saved notes" className="[&_[cmdk-group-heading]]:seal-label [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-ink-3">
+              <Command.Group heading="Saved notes" className={GROUP_HEADING_CLASS}>
                 {noteHits.map((n) => (
                   <Command.Item
                     key={n.id}

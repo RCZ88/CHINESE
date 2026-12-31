@@ -61,6 +61,7 @@ import {
   type LessonNodeInfo,
   type MeridianLayoutMode,
 } from './graphModel';
+import { relType } from '@/lib/curriculum/compat';
 
 export type NetworkGraphFocusRequest = { lessonId: string; nonce: number };
 
@@ -396,6 +397,7 @@ export function NetworkGraph({
       <div className="flex h-full items-center justify-center rounded-card border border-hairline bg-canvas p-6">
         <EmptyStateCard
           title="No lessons yet — generate your first network with the AI Copilot"
+          motif="scroll"
           className="max-w-xl"
         >
           <p>
@@ -710,7 +712,7 @@ export function NetworkGraph({
                 {visibleEdges.map((r) => {
                   const from = nodeMap.get(r.fromLessonId)!;
                   const to = nodeMap.get(r.toLessonId)!;
-                  const code = synapseEdgeCodeFor(r.relationType);
+                  const code = synapseEdgeCodeFor(relType(r));
                   const dx = to.x - from.x;
                   const dy = to.y - from.y;
                   const dist = Math.hypot(dx, dy) || 1;
@@ -764,6 +766,7 @@ export function NetworkGraph({
                       info={info}
                       staged={staged}
                       dim={chainSet !== null && !chainSet.has(node.lessonId)}
+                      hovered={hoveredId === node.lessonId}
                       pulsed={pulseId === node.lessonId}
                       onHover={(id, on) => {
                         setHoveredId(on ? id : (cur) => (cur === id ? null : cur));
@@ -784,7 +787,7 @@ export function NetworkGraph({
             {/* hover tooltip card */}
             {tip && hoverLesson ? (
               <div
-                className="pointer-events-none absolute z-20 w-56 rounded-card border border-hairline bg-surface p-2.5 shadow-sm"
+                className="tip-in pointer-events-none absolute z-20 w-56 rounded-card border border-hairline bg-surface p-2.5 shadow-sm"
                 style={{
                   left: tip.sx,
                   top: tip.sy - (NEURON_R + 10) * view.k,
@@ -892,10 +895,11 @@ export function NetworkGraph({
 }
 
 // ---------------------------------------------------------------------------
-// The archetype medallion shape (shared by nodes + legend)
+// The archetype medallion shape (shared by nodes + legend + the skill tree
+// stones — V5.7: exported so the two views speak ONE design language)
 // ---------------------------------------------------------------------------
 
-function ArchetypeShape({
+export function ArchetypeShape({
   archetype,
   stroke,
   tint,
@@ -986,6 +990,7 @@ function MeridianNeuron({
   info,
   staged,
   dim,
+  hovered,
   pulsed,
   onHover,
   onOpen,
@@ -995,6 +1000,7 @@ function MeridianNeuron({
   info: LessonNodeInfo | undefined;
   staged: boolean;
   dim: boolean;
+  hovered: boolean;
   pulsed: boolean;
   onHover: (id: string, on: boolean) => void;
   onOpen: (clientX?: number, clientY?: number) => void;
@@ -1024,7 +1030,7 @@ function MeridianNeuron({
 
   return (
     <g
-      className="neuron-node"
+      className={hovered ? 'neuron-node is-hover' : 'neuron-node'}
       data-lesson-id={lesson.id}
       transform={`translate(${node.x},${node.y})`}
       style={{
@@ -1056,6 +1062,10 @@ function MeridianNeuron({
         }
       }}
     >
+      {/* medallion core — scales up on hover via .neuron-core (globals.css).
+          The outer g keeps the layout translate; this inner g owns the hover
+          scale so the two transforms never fight. Labels stay anchored. */}
+      <g className="neuron-core">
       {/* generous hit target (touch-friendly before zoom) */}
       <circle r={NEURON_R + 8} fill="transparent" aria-hidden />
 
@@ -1137,6 +1147,7 @@ function MeridianNeuron({
           />
         </g>
       ) : null}
+      </g>
 
       {/* bilingual micro-label + 1–4 difficulty dots */}
       <text y={NEURON_R + 16} textAnchor="middle" fontSize={11.5} fontWeight={600} style={{ fill: 'var(--ink)' }} aria-hidden>

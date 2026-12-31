@@ -383,3 +383,22 @@ export async function buildAutonomyPacket(
     networkTopology,
   };
 }
+
+export async function buildTutorPlanPacket(request: string, opts: PacketOpts = {}): Promise<LearnerContextPacket> {
+  const [level, knownVocab, weakItems, masteredGrammar, priorLessonSummaries] = await Promise.all([
+    levelFromDb(opts.level),
+    knownVocabFromDb(),
+    weakItemsFromDb(),
+    masteredGrammarFromDb(),
+    priorLessonSummariesFromDb(),
+  ]);
+  return {
+    version: 2,
+    level,
+    knownVocab,
+    weakItems,
+    masteredGrammar,
+    priorLessonSummaries,
+    focus: opts.focus ?? `Interpret the raw learner request below into a TutorPlan: "${request.slice(0, 200)}"`,
+  };
+}

@@ -50,6 +50,15 @@ function firstUnanswered(list: ExamItem[]): number {
   return idx === -1 ? Math.max(0, list.length - 1) : idx;
 }
 
+/**
+ * Finish gating (V5.8 ui-audit): the Finish button exists ONLY on the last
+ * section while the run is still in the 'run' phase — pure helper so the
+ * gate is unit-testable.
+ */
+export function finishEligible(lastSection: boolean, phase: 'run' | 'finishing'): boolean {
+  return lastSection && phase === 'run';
+}
+
 export function ExamRunner({ initialRun }: { initialRun: ExamRunRow }) {
   const router = useRouter();
   const runId = initialRun.id;
@@ -636,7 +645,7 @@ export function ExamRunner({ initialRun }: { initialRun: ExamRunRow }) {
               Next section <span className="keycap ml-1">N</span>
             </Button>
           )}
-          {lastSection && phase === 'run' && (
+          {finishEligible(lastSection, phase) && (
             <Button
               variant="primary"
               size="sm"

@@ -7,8 +7,8 @@
  * lesson difficulty default; the lesson runner reads it via getSetting()).
  */
 import * as React from 'react';
-import { RotateCcw, Palette, Gauge } from 'lucide-react';
-import { useSettings } from '@/lib/settings/store';
+import { RotateCcw, Palette, Gauge, CircleHelp } from 'lucide-react';
+import { useSettings, useUi } from '@/lib/settings/store';
 import { db } from '@/lib/db/db';
 import { Button } from '@/components/ui/button';
 import { Input, Segmented } from '@/components/ui/controls';
@@ -217,6 +217,52 @@ export function StudyTab() {
                 <span className="text-ink-2">fspDesiredRetention</span>.
               </MonoNote>
             </div>
+          </FieldRow>
+        </div>
+      </SettingsCard>
+
+      <SettingsCard title="Living Sanctuary" label="Motion & chrome">
+        <div className="space-y-4">
+          <FieldRow
+            label="Master Motion"
+            hint="Animates the living world (koi, mountains, cranes), the wing dioramas and page motifs. prefers-reduced-motion always wins over this toggle."
+          >
+            <Button
+              variant={settings?.reducedMotion === true ? 'outline' : 'primary'}
+              size="sm"
+              onClick={() => void update({ reducedMotion: settings?.reducedMotion !== true, motionOn: settings?.reducedMotion === true })}
+            >
+              Motion: {settings?.reducedMotion === true ? 'Off' : 'On'}
+            </Button>
+          </FieldRow>
+          <FieldRow
+            label="Review Front Pinyin"
+            hint="Show pinyin on the card FRONT before reveal (a mild spoiler — default OFF)."
+          >
+            <Button
+              variant={settings?.frontPinyin === true ? 'primary' : 'outline'}
+              size="sm"
+              onClick={() => void update({ frontPinyin: settings?.frontPinyin !== true })}
+            >
+              Front Pinyin: {settings?.frontPinyin === true ? 'ON' : 'OFF'}
+            </Button>
+          </FieldRow>
+          <FieldRow
+            label="Auto-open Side Dictionary"
+            hint="Highlight any hanzi in a lesson or passage and the Side Dictionary drawer opens without the extra click."
+          >
+            <Button
+              variant={settings?.autoSideDict === true ? 'primary' : 'outline'}
+              size="sm"
+              onClick={() => void update({ autoSideDict: settings?.autoSideDict !== true })}
+            >
+              Auto-open: {settings?.autoSideDict === true ? 'ON' : 'OFF'}
+            </Button>
+          </FieldRow>
+          <FieldRow label="Guided tour" hint="Replay the six-step spotlight walkthrough (Pinned Shortcuts → Ctrl+K → Wings → Review → Lesson pinyin → Copy AI Spec).">
+            <Button variant="outline" size="sm" onClick={() => useUi.getState().setTourOpen(true)}>
+              <CircleHelp size={13} /> Tour 导览
+            </Button>
           </FieldRow>
         </div>
       </SettingsCard>

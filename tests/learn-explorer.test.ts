@@ -102,8 +102,8 @@ function progress(lessonId: string, p: Partial<LessonProgressRow> = {}): LessonP
   };
 }
 
-function rel(id: string, from: string, to: string, relationType: LessonRelationRow['relationType']): LessonRelationRow {
-  return { id, fromLessonId: from, toLessonId: to, relationType, createdAt: 1 };
+function rel(id: string, from: string, to: string, relationType: NonNullable<LessonRelationRow['relationType']>): LessonRelationRow {
+  return { id, fromLessonId: from, toLessonId: to, relation: relationType, relationType, createdAt: 1 };
 }
 
 // ---------------------------------------------------------------------------
@@ -304,10 +304,14 @@ describe('lessonZoneOf', () => {
   const node: CurriculumNodeRow = {
     id: 'node1',
     parentId: null,
+    nodeType: 'chapter',
+
     kind: 'chapter',
     title: 'AI Path · Shopping',
     track: 'ai-path',
     order: 1,
+
+    number: 1,
     attachLessonIds: ['A'],
     createdAt: 1,
     updatedAt: 1,

@@ -15,6 +15,7 @@
 import { db } from '../db/db';
 import { recordAudit } from '../audit/audit';
 import type { LessonBlock, LessonProgressRow, LessonRelationRow, LessonRelationType, LessonRow } from '../domain/types';
+import { relType } from '@/lib/curriculum/compat';
 
 /** db.meta key holding the soft-archive list (string[] of lesson ids). */
 export const ARCHIVED_LESSON_IDS_KEY = 'archivedLessonIds';
@@ -142,8 +143,9 @@ export function connectionsFromRows(lessonId: string, rows: LessonRelationRow[])
   const upstream: LessonConnection[] = [];
   const downstream: LessonConnection[] = [];
   for (const r of rows) {
-    if (r.toLessonId === lessonId) upstream.push({ lessonId: r.fromLessonId, relationType: r.relationType });
-    else if (r.fromLessonId === lessonId) downstream.push({ lessonId: r.toLessonId, relationType: r.relationType });
+    const rt = relType(r);
+    if (r.toLessonId === lessonId) upstream.push({ lessonId: r.fromLessonId, relationType: rt });
+    else if (r.fromLessonId === lessonId) downstream.push({ lessonId: r.toLessonId, relationType: rt });
   }
   upstream.sort((a, b) => a.lessonId.localeCompare(b.lessonId));
   downstream.sort((a, b) => a.lessonId.localeCompare(b.lessonId));

@@ -316,6 +316,124 @@ body {
   transition: all 100ms ease-out;
 }
 
+/* ===========================================================================
+   V5.6 LIVING CRAFT MOTION TOKENS + SCENE GRAMMAR (手卷 · 盖印)
+   ----------------------------------------------------------------------------
+   Three easings, one per intent:
+     --ease-silk  — unroll & settle (scene enters, thumbs, reveals)
+     --ease-seal  — stamp overshoot (task verdicts, completions)
+     --ease-draw  — spring-out (hover growth: neurons, medallions)
+   Durations stay ≤ 300ms; everything is transform/opacity only (60fps) and
+   every class is killed by both reduced-motion gates below.
+   ========================================================================= */
+:root {
+  --ease-silk: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-seal: cubic-bezier(0.18, 1.35, 0.35, 1);
+  --ease-draw: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* --- scene transitions: keyed <main> remount per pathname ------------------
+   forward = the handscroll unrolls deeper; back = it rewinds;
+   lateral = a page turn between wings. v1 (Classic Scholar) takes the
+   calmest flavor — a plain fade, zero drift. */
+.scene-enter { animation: sceneLateral 240ms var(--ease-silk) both; }
+.scene-enter[data-dir='forward'] { animation: sceneForward 300ms var(--ease-silk) both; }
+.scene-enter[data-dir='back'] { animation: sceneBack 240ms var(--ease-silk) both; }
+/* V5.7 view crossfade — switching explorer views (network / skill tree /
+   database) settles with one quiet ink-rise instead of a hard swap */
+.scene-swap { animation: sceneSwap 160ms var(--ease-silk) both; }
+@keyframes sceneSwap {
+  from { opacity: 0.35; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+html[data-variant='v1'] .scene-swap { animation: none; }
+html[data-variant='v1'] .scene-enter,
+html[data-variant='v1'] .scene-enter[data-dir='forward'],
+html[data-variant='v1'] .scene-enter[data-dir='back'] {
+  animation: sceneFade 170ms ease-out both;
+}
+@keyframes sceneLateral { from { opacity: 0; transform: translateY(8px); } }
+@keyframes sceneForward { from { opacity: 0; transform: translateY(16px) scale(0.997); } }
+@keyframes sceneBack { from { opacity: 0; transform: translateY(9px); } }
+@keyframes sceneFade { from { opacity: 0; } }
+
+/* --- toasts rise like settling paper slips (applied on mount) ------------- */
+.toast-rise { animation: toastRise 220ms var(--ease-silk) both; }
+@keyframes toastRise { from { opacity: 0; transform: translateY(10px) scale(0.985); } }
+
+/* --- the seal press: every graded verdict / finished summary stamps in ---- */
+.seal-press { animation: sealPressIn 300ms var(--ease-seal) both; }
+@keyframes sealPressIn {
+  0% { opacity: 0; transform: scale(0.88); }
+  62% { opacity: 1; transform: scale(1.025); }
+  100% { transform: scale(1); }
+}
+
+/* --- network hover tooltip fade (opacity only — transform is owned inline)  */
+.tip-in { animation: tipIn 140ms ease-out both; }
+@keyframes tipIn { from { opacity: 0; } }
+
+/* --- staggered first paint: .reveal → .reveal-in via IntersectionObserver - */
+.reveal { opacity: 0; }
+.reveal-in { opacity: 1; animation: inkRise 460ms var(--ease-silk) both; }
+@keyframes inkRise { from { opacity: 0; transform: translateY(9px); } }
+
+/* --- sliding segmented thumb (Segmented primitive + variant control) ------- */
+.seg-thumb {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  border-radius: 3px;
+  background: var(--bg-sheet);
+  border: 1px solid var(--border-hairline);
+  box-shadow: 0 1px 2px rgba(26, 29, 33, 0.06);
+  transition: transform 260ms var(--ease-silk), width 260ms var(--ease-silk);
+  pointer-events: none;
+}
+.dark .seg-thumb { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4); }
+/* gold flavor for the V1/V2/V3 variant control */
+.seg-thumb-gold {
+  background: var(--accent-gold-soft);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+/* --- rail active ink drop (desktop nav) ------------------------------------ */
+.nav-ink {
+  position: absolute;
+  left: 0;
+  top: 22%;
+  bottom: 22%;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent-cinnabar);
+  transform: scaleY(0);
+  transform-origin: center;
+  transition: transform 280ms var(--ease-silk);
+}
+.rail-item.rail-active .nav-ink { transform: scaleY(1); }
+
+/* --- breathing empty-state ink motifs -------------------------------------- */
+.ink-motif { animation: inkBreathe 5.2s ease-in-out infinite; }
+@keyframes inkBreathe {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 0.92; }
+}
+
+/* --- baseline tactile transitions ------------------------------------------
+   A low-specificity floor so the ~180 naked hover: color flips in Tailwind
+   land softly instead of snapping. Any class rule (.state-change, .drawer-enter,
+   transition-* utilities, inline styles) overrides this — zero risk of stepping
+   on existing choreography. */
+@layer base {
+  button, [role='button'], [role='switch'], [role='tab'], a, label, input, select, textarea, summary {
+    transition-property: color, background-color, border-color, fill, stroke, opacity, box-shadow;
+    transition-duration: 140ms;
+    transition-timing-function: ease-out;
+  }
+}
+
 /* Seal badge micro-typography (used by SealBadge primitive) */
 .seal-label {
   font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
@@ -899,53 +1017,13 @@ html[data-pinyin="hover"] .hz-py {
 }
 
 /* ============================================================================
-   V5.5 ARCHITECTURAL MONUMENT CARDS (行图 atlas)
+   V5.5 ARCHITECTURAL WING CARDS (行图 atlas) — see the .wing-card chassis in
+   the V5 KINETIC WING LAYER below. The retired .monument-card / .arch-tag
+   rules were removed with the V5.6 living-craft polish pass.
    ========================================================================= */
-.monument-card {
-  background: var(--bg-sheet);
-  border: 1px solid var(--border-hairline);
-  border-radius: 4px;
-  overflow: hidden;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  transition: transform 0.24s ease, border-color 0.24s ease, box-shadow 0.24s ease;
-  position: relative;
-  text-align: left;
-  padding: 0;
-  font: inherit;
-  color: inherit;
-}
-.monument-card:hover {
-  transform: translateY(-3px);
-  border-color: var(--accent-gold);
-  box-shadow: var(--shadow-float);
-}
-.monument-card:hover .arch-glow-target {
-  filter: drop-shadow(0 0 10px var(--arch-glow));
-  opacity: 1 !important;
-}
-.monument-stage {
-  height: 174px;
-  background: linear-gradient(180deg, var(--bg-recessed) 0%, var(--bg-sheet) 100%);
-  border-bottom: 1px solid var(--border-hairline);
-  position: relative;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  overflow: hidden;
-}
-.arch-tag {
-  position: absolute;
-  top: 10px;
-  font-family: var(--font-jetbrains-mono), ui-monospace, monospace;
-  font-size: 9.5px;
-  letter-spacing: 0.08em;
-  color: var(--text-muted);
-}
 .arch-badge {
   position: absolute;
-  top: 10px;
+  top: 8px;
   font-family: var(--font-jetbrains-mono), ui-monospace, monospace;
   font-size: 9.5px;
   padding: 2px 6px;
@@ -976,31 +1054,6 @@ html[data-pinyin="hover"] .hz-py {
     linear-gradient(-45deg, transparent 49.6%, rgba(166, 124, 50, 0.12) 50%, transparent 50.4%);
 }
 
-/* --- sanctuary slide-over drawers ---------------------------------------- */
-.drawer-mask-v55 {
-  position: fixed;
-  inset: 0;
-  background: rgba(18, 16, 16, 0.42);
-  z-index: 100;
-}
-.side-drawer-v55 {
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: 460px;
-  max-width: 96vw;
-  background: var(--bg-sheet);
-  border-left: 1px solid var(--border-strong);
-  box-shadow: var(--shadow-float);
-  z-index: 110;
-  transform: translateX(102%);
-  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
-  display: flex;
-  flex-direction: column;
-}
-.side-drawer-v55.open { transform: translateX(0); }
-
 /* --- sanctuary study card (the North Star's .sheet) -----------------------
    Additive utility: the v5.5 layer's card surface. No collision — the legacy
    app uses .sheet-tactile for its micro-elevation, never a bare .sheet. */
@@ -1028,14 +1081,19 @@ html[data-pinyin="hover"] .hz-py {
 
 /* --- Serene Focus (Tier 3) motion discipline ------------------------------ */
 @media (prefers-reduced-motion: reduce) {
-  .hz-chrome, .hz-zh, .hz-py, .hz-popover, .monument-card, .side-drawer-v55,
-  .drawer-mask-v55, .pop-char-chip, .pop-py-btn, .wing-card, .wing-link-row,
-  .wing-visual {
+  .hz-chrome, .hz-zh, .hz-py, .hz-popover, .pop-char-chip, .pop-py-btn,
+  .wing-card, .wing-link-row, .wing-visual, .seg-thumb, .nav-ink, .neuron-core,
+  .stone-medal, .stone-medal-core {
     transition: none !important;
   }
-  .monument-card:hover { transform: none; }
   .wing-card:hover { transform: none; }
   .wing-link-row:hover { transform: none; }
+  .scene-enter, .scene-swap, .toast-rise, .seal-press, .tip-in, .wing-ignite,
+  .reveal, .reveal-in, .ink-motif {
+    animation: none !important;
+    opacity: 1 !important;
+  }
+  .neuron-core { transform: none !important; }
 }
 
 /* --- Global Reduced Motion toggle (V5 §1) ---------------------------------
@@ -1045,7 +1103,13 @@ html[data-pinyin="hover"] .hz-py {
  * and stop scheduling frames; this block covers all declarative animation. */
 html[data-motion='reduced'] *,
 html[data-motion='reduced'] *::before,
-html[data-motion='reduced'] *::after {
+html[data-motion='reduced'] *::after,
+html[data-motion='off'] *,
+html[data-motion='off'] *::before,
+html[data-motion='off'] *::after,
+.reduced-motion *,
+.reduced-motion *::before,
+.reduced-motion *::after {
   animation-play-state: paused !important;
   transition-duration: 0.01ms !important;
   scroll-behavior: auto !important;
@@ -1053,7 +1117,6 @@ html[data-motion='reduced'] *::after {
 html[data-motion='reduced'] .halo-pulse,
 html[data-motion='reduced'] .march-ants,
 html[data-motion='reduced'] .synapse-fire,
-html[data-motion='reduced'] .silk-flow,
 html[data-motion='reduced'] .anim-lantern-l,
 html[data-motion='reduced'] .anim-lantern-r,
 html[data-motion='reduced'] .anim-glow,
@@ -1067,8 +1130,36 @@ html[data-motion='reduced'] .anim-petal,
 html[data-motion='reduced'] .anim-arm-outer,
 html[data-motion='reduced'] .anim-arm-inner,
 html[data-motion='reduced'] .anim-bell-l,
-html[data-motion='reduced'] .anim-bell-r {
+html[data-motion='reduced'] .anim-bell-r,
+html[data-motion='reduced'] .scene-enter,
+html[data-motion='reduced'] .scene-swap,
+html[data-motion='reduced'] .toast-rise,
+html[data-motion='reduced'] .seal-press,
+html[data-motion='reduced'] .tip-in,
+html[data-motion='reduced'] .wing-ignite,
+html[data-motion='reduced'] .ink-motif {
   animation: none !important;
+}
+html[data-motion='reduced'] .reveal,
+html[data-motion='reduced'] .reveal-in,
+html[data-motion='reduced'] .motif-pulse,
+html[data-motion='reduced'] .motif-scan,
+html[data-motion='reduced'] .motif-dash,
+html[data-motion='reduced'] .motif-float,
+html[data-motion='reduced'] .motif-swim,
+html[data-motion='reduced'] .seal-slam,
+html[data-motion='reduced'] .tour-spotlight {
+  animation: none !important;
+  opacity: 1 !important;
+}
+html[data-motion='reduced'] .neuron-core {
+  animation: none !important;
+  transform: none !important;
+  transition: none !important;
+}
+html[data-motion='reduced'] .seg-thumb,
+html[data-motion='reduced'] .nav-ink {
+  transition: none !important;
 }
 
 /* --- V5 variant canvas discipline ------------------------------------------
@@ -1111,34 +1202,39 @@ html[data-variant='v3'] .app-shell-root { background: transparent; }
   box-shadow: var(--shadow-float);
 }
 .wing-visual {
-  padding: 14px 18px 8px;
+  padding: 10px 14px 7px;
   border-bottom: 1px solid var(--border-hairline);
   background: linear-gradient(180deg, transparent 0%, var(--arch-glow-faint) 100%);
 }
+/* V5.7 density pass: the stage shrank 128→96px so the route directory (the card's
+   JOB) carries the larger share of the card; paddings tightened to match. */
 .wing-svg-wrap {
-  height: 128px;
+  height: 96px;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 .wing-svg-wrap svg {
   width: 100%;
-  max-width: 280px;
-  height: 124px;
+  max-width: 218px;
+  height: 96px;
   overflow: visible;
 }
 .wing-links {
-  padding: 12px 16px 14px;
+  padding: 8px 12px 10px;
+  flex: 1; /* rows fill the card height — a 3-route wing spreads its rows
+             evenly instead of pooling at the top with a dead band below */
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  justify-content: space-evenly;
+  gap: 4px;
 }
 .wing-link-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 8px 10px;
+  padding: 7px 9px;
   border-radius: 5px;
   border: 1px solid transparent;
   background: transparent;
@@ -1152,6 +1248,14 @@ html[data-variant='v3'] .app-shell-root { background: transparent; }
   border-color: var(--border-hairline);
   transform: translateX(3px);
 }
+
+/* --- V5.7 skill-tree stone medallions (one design language with the network
+   graph's neurons — see SkillTree.tsx). Hover: the medallion breathes up with
+   the same courtyard glow as the wing landmarks. Reduced motion: the scale is
+   a 200ms transition (declared on the element), no looping animation. */
+.stone-medal:hover .stone-medal-core,
+.stone-medal:focus-visible .stone-medal-core { transform: scale(1.08); }
+.stone-medal:hover svg { filter: drop-shadow(0 1px 8px var(--arch-glow)); }
 
 /* --- Beijing 四合院门楼: pendulum palace lanterns ------------------------- */
 @keyframes lanternPendulum {
@@ -1185,6 +1289,31 @@ html[data-variant='v3'] .app-shell-root { background: transparent; }
   stroke: var(--accent-gold-bright);
   stroke-opacity: 0.95;
   filter: drop-shadow(0 0 4px var(--accent-gold-bright));
+}
+
+/* --- V5.6 living-craft: the wing answers a hover ---------------------------
+   Opacity-breathing elements quicken (glow, mist, ripples, lamp, petals);
+   rotation-phased elements (lanterns, bells, bamboo) keep their phase and
+   instead the whole elevation glows — no mid-flight duration snapping. The
+   Xi'an lantern dots cascade in sequence (the beacon-answering-beacon image). */
+.wing-card:hover .anim-glow { animation-duration: 2.1s; }
+.wing-card:hover .anim-mist { animation-duration: 5.5s; }
+.wing-card:hover .anim-ripple-1 { animation-duration: 3s; }
+.wing-card:hover .anim-ripple-2 { animation-duration: 3s; }
+.wing-card:hover .anim-shimmer { animation-duration: 4s; }
+.wing-card:hover .anim-lamp { animation-duration: 2.5s; }
+.wing-card:hover .anim-petal { animation-duration: 4.4s; }
+.wing-card:hover .xa-beacons .anim-glow { animation-duration: 1.7s; }
+.wing-card:hover .xa-beacons .anim-glow:nth-of-type(2) { animation-delay: -0.28s; }
+.wing-card:hover .xa-beacons .anim-glow:nth-of-type(3) { animation-delay: -0.56s; }
+.wing-card:hover .wing-svg-wrap svg {
+  filter: drop-shadow(0 2px 12px var(--arch-glow));
+}
+/* one-shot awakening when an atlas card first enters the viewport */
+.wing-ignite { animation: wingIgnite 720ms var(--ease-silk) 90ms both; }
+@keyframes wingIgnite {
+  from { opacity: 0.35; transform: translateY(7px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 /* --- Suzhou 苏州亭园: pond ripples, shimmer, bamboo ---------------------- */
@@ -1270,6 +1399,19 @@ html[data-variant='v3'] .app-shell-root { background: transparent; }
 }
 
 /* --- shared network flourishes (learn graph, relay) ------------------------ */
+
+/* --- meridian neuron hover: the medallion warms into the brush-out curve ---
+   The outer <g class="neuron-node"> owns the layout translate (attribute) —
+   the inner .neuron-core group owns the hover scale, so the two transforms
+   never fight. transform-box: fill-box keeps the origin at the medallion
+   center even under zoom/pan. */
+.neuron-core {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  transition: transform 260ms var(--ease-draw);
+}
+.neuron-node.is-hover .neuron-core { transform: scale(1.09); }
+
 @keyframes haloPulse {
   0%, 100% { r: 33; opacity: 0.72; }
   50% { r: 38; opacity: 0.22; }
@@ -1282,7 +1424,286 @@ html[data-variant='v3'] .app-shell-root { background: transparent; }
 @keyframes energyFlow { to { stroke-dashoffset: -36; } }
 .synapse-fire { stroke-dasharray: 5 7; animation: energyFlow 0.9s linear infinite; }
 
-/* winding golden silk path (handscroll) */
-@keyframes silkFlow { to { stroke-dashoffset: -180; } }
-.silk-flow { stroke-dasharray: 8 10; animation: silkFlow 18s linear infinite; }
+/* (the retired .silk-flow handscroll path rule was removed — unused by any component) */
 
+
+/* ===========================================================================
+   V5.9 RESTORED LIVING SANCTUARY LAYER
+   (Glass cards + pointer-tracked gold rim light, per-page motifs, wax seal,
+   spotlight tour, ruby pinyin fades, koi-pond transparency contract — merged
+   back from the V5.8 pass onto the V5.5/V5.7 Sanctuary token system.)
+
+   Compatibility: purely additive. .sheet-tactile / .frame-double / .lacquer /
+   .hl-* / classic-skin contracts above are untouched (V1/V2 keep working);
+   .glass-card is the translucent V3 surface laid over the living world.
+   =========================================================================== */
+
+:root {
+  /* Glass Sanctuary surfaces (light — "Xuan Paper Dawn") */
+  --glass: rgba(253, 251, 247, 0.66);
+  --glass-strong: rgba(253, 251, 247, 0.88);
+  --glass-rail: rgba(242, 237, 228, 0.8);
+  --rim-glow: rgba(176, 130, 48, 0.2);
+  --specular: rgba(255, 255, 255, 0.7);
+  --gold: var(--accent-gold, #b08230);
+  --gold-bright: var(--accent-gold-bright, #c69742);
+  --gold-soft: var(--accent-gold-soft, rgba(176, 130, 48, 0.16));
+  --koi-ink: #b5792e;
+  --koi-vermilion: #c9572c;
+  --koi-platinum: #9aa0a6;
+  --pond-deep: #d8e2dd;
+  --pond-edge: #c3b39e;
+  --orb-color: #e79b67;
+  --cinnabar-solid: #a8322d;
+  --ink-primary: #1a1d21;
+  --ink-secondary: #53575e;
+  --ink-muted: #7f848c;
+  /* 2.5D diorama sky/water gradients (studio Tab-1 port) — dawn */
+  --sky-top: #ece4d5;
+  --sky-bot: #f7f2e9;
+  --water-top: #d4e1dd;
+  --water-bot: #becfcb;
+}
+
+.dark,
+html[data-theme='night'] {
+  /* Glass Sanctuary surfaces (dark — "Inkstone Twilight") */
+  --glass: rgba(32, 28, 25, 0.62);
+  --glass-strong: rgba(24, 20, 19, 0.85);
+  --glass-rail: rgba(18, 17, 18, 0.78);
+  --rim-glow: rgba(229, 185, 98, 0.22);
+  --specular: rgba(255, 244, 220, 0.22);
+  --gold: var(--accent-gold, #c69742);
+  --gold-bright: var(--accent-gold-bright, #e2b35a);
+  --koi-ink: #b5792e;
+  --koi-vermilion: #d9534a;
+  --koi-platinum: #b9b3a4;
+  --pond-deep: #17211f;
+  --pond-edge: #2e2c27;
+  --orb-color: #f4e6c8;
+  --ink-primary: #f2eae0;
+  --ink-secondary: #bfb1a0;
+  --ink-muted: #8c7d6f;
+  /* 2.5D diorama gradients — twilight */
+  --sky-top: #181316;
+  --sky-bot: #291f1d;
+  --water-top: #182426;
+  --water-bot: #0f1618;
+}
+
+/* V1 Classic Scholar keeps its opaque Stone-Paper studio surfaces — glass is a
+   V2/V3 Sanctuary material, so the classic skin re-solidifies it. */
+html[data-ui='classic'] {
+  --glass: #fdfbf7;
+  --glass-strong: #fdfbf7;
+  --glass-rail: #ece6da;
+  --rim-glow: transparent;
+  --specular: transparent;
+}
+
+@layer components {
+  /* --- Glass Sanctuary card ----------------------------------------------
+     backdrop blur + translucent fill (the living world shows through),
+     top-edge specular hairline (::before), pointer-tracked gold rim light
+     (::after, driven by --mx/--my from the shell's delegated pointer
+     tracker), restrained hover lift. */
+  .glass-card {
+    position: relative;
+    background: var(--glass);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--hairline);
+    border-radius: 6px;
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.28s ease,
+      box-shadow 0.28s ease;
+    overflow: hidden;
+  }
+  .glass-card::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent 5%, var(--specular) 50%, transparent 95%);
+    pointer-events: none;
+    z-index: 2;
+  }
+  .glass-card::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: radial-gradient(320px circle at var(--mx, 50%) var(--my, 50%), var(--rim-glow), transparent 65%);
+    opacity: 0;
+    transition: opacity 0.25s ease;
+    pointer-events: none;
+    z-index: 1;
+  }
+  .glass-card:hover {
+    transform: translateY(-3px);
+    border-color: var(--strong);
+    box-shadow: 0 14px 36px -14px rgba(26, 29, 33, 0.35);
+  }
+  .dark .glass-card:hover {
+    box-shadow: 0 14px 36px -14px rgba(0, 0, 0, 0.5);
+  }
+  .glass-card:hover::after {
+    opacity: 1;
+  }
+  /* pinned/static variants that must not lift (chips, badges, docks) */
+  .glass-static {
+    background: var(--glass);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--hairline);
+    border-radius: 6px;
+  }
+  .glass-nav {
+    background: var(--glass-rail);
+    backdrop-filter: blur(14px);
+  }
+  /* heavier translucent surface (palette shell, drawers, popovers) */
+  .glass-strong {
+    background: var(--glass-strong);
+    backdrop-filter: blur(16px);
+  }
+}
+
+/* --- Ruby pinyin fade (toggling hides <rt> without layout shift) ----------- */
+ruby rt {
+  transition: opacity 0.2s ease, color 0.2s ease;
+}
+.pinyin-hidden ruby rt,
+.section-pinyin-off ruby rt {
+  opacity: 0;
+  user-select: none;
+  pointer-events: none;
+}
+/* authored standalone pinyin lines (V1 examples/dialogue) collapse cleanly */
+.pinyin-hidden .pinyin-line,
+.section-pinyin-off .pinyin-line {
+  display: none;
+}
+
+/* --- Per-page living motif keyframes -------------------------------------- */
+@keyframes motifPulse {
+  0%, 100% { opacity: 0.45; transform: scale(0.96); }
+  50% { opacity: 1; transform: scale(1.04); }
+}
+@keyframes motifScan {
+  0% { transform: translateY(-22px); opacity: 0; }
+  20% { opacity: 0.85; }
+  80% { opacity: 0.85; }
+  100% { transform: translateY(26px); opacity: 0; }
+}
+@keyframes motifDash {
+  to { stroke-dashoffset: -36; }
+}
+@keyframes motifFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-4px); }
+}
+@keyframes motifSwim {
+  0%, 100% { transform: translateX(0) scaleX(1); }
+  50% { transform: translateX(5px) scaleX(-1.08); }
+}
+.motif-pulse { animation: motifPulse 3.2s ease-in-out infinite; transform-origin: center; }
+.motif-scan { animation: motifScan 2.8s ease-in-out infinite; }
+.motif-dash { animation: motifDash 2.2s linear infinite; }
+.motif-float { animation: motifFloat 3.4s ease-in-out infinite; }
+.motif-swim { animation: motifSwim 4.2s ease-in-out infinite; }
+
+/* --- Cinnabar wax-seal stamp (review reveal) ------------------------------- */
+@keyframes sealSlam {
+  0% { transform: scale(1.85) rotate(-14deg); opacity: 0; }
+  65% { transform: scale(0.94) rotate(-6deg); opacity: 1; }
+  100% { transform: scale(1) rotate(-8deg); opacity: 1; }
+}
+.seal-slam { animation: sealSlam 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+
+/* --- Spotlight tour --------------------------------------------------------- */
+.tour-spotlight {
+  position: fixed;
+  z-index: 90;
+  border-radius: 8px;
+  border: 2px solid var(--gold-bright);
+  box-shadow: 0 0 0 9999px rgba(10, 8, 9, 0.72), 0 0 28px rgba(229, 185, 98, 0.55);
+  pointer-events: none;
+  transition: all 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.dark ::selection {
+  background: rgba(229, 185, 98, 0.32);
+}
+
+/* --- Wing diorama stage (V3 atlas cards) ------------------------------------ */
+.wing-stage {
+  position: relative;
+  border-radius: 6px;
+  overflow: hidden;
+  cursor: crosshair;
+  background: linear-gradient(180deg, var(--sky-top) 0%, var(--sky-bot) 58%, var(--water-top) 58%, var(--water-bot) 100%);
+  border: 1px solid var(--hairline);
+  touch-action: pan-y;
+}
+.wing-stage svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+/* compact wing route rows — deliberately tight 6px rhythm (never gap-spaced) */
+.wing-route-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+.wing-route-row:hover {
+  background: var(--glass);
+  border-color: var(--hairline);
+  transform: translateX(3px);
+  color: var(--ink);
+}
+.wing-route-row.is-active {
+  border-color: var(--strong);
+  background: var(--glass-strong);
+  color: var(--ink);
+}
+.wing-route-row .route-zh {
+  font-family: var(--font-hanzi);
+  font-weight: 600;
+}
+
+/* --- Side dictionary drawer -------------------------------------------------- */
+.side-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(400px, 92vw);
+  z-index: 70;
+  background: var(--glass-strong);
+  backdrop-filter: blur(18px);
+  border-left: 1px solid var(--hairline);
+  box-shadow: -18px 0 44px rgba(26, 29, 33, 0.28);
+}
+
+/* --- Selection popover (rename of the V5.8 .hz-popover — that name is the
+       HanziChrome scholar popover in this lineage) ---------------------------- */
+.sel-popover {
+  position: fixed;
+  z-index: 80;
+  min-width: 230px;
+  max-width: 300px;
+  background: var(--glass-strong);
+  backdrop-filter: blur(16px);
+  border: 1px solid var(--strong);
+  border-radius: 8px;
+  box-shadow: 0 18px 44px rgba(26, 29, 33, 0.3);
+}

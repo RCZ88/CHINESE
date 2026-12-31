@@ -41,6 +41,8 @@ import { fallbackSpans, type FallbackSpan } from '@/lib/lessons/highlight';
 import { fireCeremony } from '@/lib/motion/ceremony';
 import { getRecommendedNextLessonIds } from '@/lib/aibridge/bundle';
 import { createNote, payloadToMarkdown, type SaveToNotesPayload } from '@/lib/notes/clips';
+import { usePinyinPrefs } from '@/lib/pinyin/prefs';
+import { cn } from '@/lib/utils';
 import { buildSimplificationMap } from '@/lib/dictionary/dictionary';
 import { recordSighting } from '@/lib/learner/model';
 import { logEvents } from '@/lib/events/events';
@@ -58,11 +60,15 @@ import { SealBadge } from '@/components/ui/SealBadge';
 import { EmptyStateCard } from '@/components/ui/StateCards';
 import { Segmented } from '@/components/ui/controls';
 import { KeycapHints, StatChip, ToastProvider, copyText, useToast } from '@/components/learn/toast';
+import { MasterPinyinToggle } from '@/components/learn/PinyinRuby';
+import { SectionRenderer } from '@/components/learn/sections/SectionRenderer';
+import { isV2Lesson } from '@/lib/lessons/v2/schema';
 import { useAIBridgeAction } from '@/components/shell/AppShell';
 import { BlockCard } from '@/components/learn/blocks/BlockRenderer';
 import { LessonFocusProvider } from '@/components/learn/blocks/LessonFocus';
 import { LessonHero } from '@/components/learn/blocks/LessonHero';
 import type { GradeResult } from '@/lib/lessons/grading';
+import type { KnowledgeEntityRef } from '@/lib/domain/types';
 import {
   LESSON_DIFFICULTIES,
   LESSON_DIFFICULTY_LABELS,
@@ -601,11 +607,23 @@ function LessonRunner() {
 
   const pct = blocks.length ? Math.round((completedIds.size / blocks.length) * 100) : 0;
   const isLast = idx === blocks.length - 1;
+  const pinyinMaster = usePinyinPrefs((s) => s.master);
   const currentBlock = blocks[idx];
   const currentIsRecap = currentBlock?.type === 'recap';
 
   return (
-    <div className="mx-auto w-full max-w-[760px] px-4 py-8 sm:px-6">
+    <div
+      className={cn('mx-auto w-full max-w-[760px] px-4 py-8 sm:px-6', !pinyinMaster && 'pinyin-hidden')}
+      data-hanzi-selectable
+    >
+      {/* V5.8 sticky lesson toolbar — master pinyin + selection hint */}
+      <div className="glass-static sticky top-0 z-30 mb-3 flex flex-wrap items-center gap-2 px-3 py-2" data-tour="lesson-pinyin">
+        <MasterPinyinToggle />
+        <span className="text-[11px] leading-tight text-ink-3">
+          Highlight any hanzi to open the Hanzi Visualizer · 每小节可独立开关拼音
+        </span>
+      </div>
+
       {/* schema re-validation warning — honest, dismissible, never blocks reading */}
       {schemaIssues && dismissedFor !== lesson.id ? (
         <section
@@ -766,11 +784,34 @@ function LessonRunner() {
           </section>
         ) : null}
 
-        {/* block stream — LessonDifficultyProvider feeds the live tier to
-            every block; the value carries the lesson vocab for word banks */}
+        {/* block stream — V2 lessons render their section tree through the
+            SectionRenderer (V1 kinds still route to the existing registry);
+            V1 lessons keep the original flat BlockCard stream untouched. */}
         <LessonDifficultyProvider value={difficultyValue}>
           <main className="mt-4 space-y-4">
-          {blocks.map((block, i) => (
+          {isV2Lesson(lesson) && lesson.sections ? (
+            <SectionRenderer
+              sections={lesson.sections as never}
+              simplify={simplify}
+              sourceLessonId={lesson.id}
+              onExerciseResult={onExerciseResult}
+              completed={progress?.completed ?? firedCompletion}
+              fallback={fallbackMap}
+              onOpenEntity={(ref: KnowledgeEntityRef) => {
+                // stable deep links — the dictionary hosts word/char/grammar
+                // inspectors; lessons open in the runner
+                const t = ref.type;
+                if (t === 'word' || t === 'character') {
+                  window.open(`/dictionary?word=${encodeURIComponent(ref.key)}`, '_self');
+                } else if (t === 'grammar') {
+                  window.open(`/dictionary?grammar=${encodeURIComponent(ref.key)}`, '_self');
+                } else if (t === 'lesson') {
+                  window.open(`/learn/${encodeURIComponent(ref.key)}`, '_self');
+                }
+              }}
+            />
+          ) : (
+          blocks.map((block, i) => (
             <BlockCard
               key={block.id}
               block={block}
@@ -794,7 +835,8 @@ function LessonRunner() {
                 cardRefs.current[i] = el;
               }}
             />
-          ))}
+          ))
+          )}
           </main>
         </LessonDifficultyProvider>
       </LessonFocusProvider>

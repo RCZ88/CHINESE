@@ -21,12 +21,17 @@
  * manually (exact entry + prefix words + every compound containing the term),
  * while the strip stays visible with the active chip highlighted. A reset
  * chip restores the full-sentence view.
+ *
+ * §V5.7 phrase words: in the full-sentence view (no chip focused) the
+ * dictionary-verified word SEGMENTS of the phrase render as first-class word
+ * rows ("Phrase words · 词组") — typing 我想学习中文 surfaces 学习 and 中文
+ * entries directly instead of "No CC-CEDICT match".
  */
 import * as React from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ArrowLeft, Search, Undo2 } from 'lucide-react';
-import { ensureIndex, getExamples, indexSize, search, type CharSearchHit } from '@/lib/dictionary/dictionary';
+import { ensureIndex, getExamples, indexSize, lookupWord, search, type CharSearchHit } from '@/lib/dictionary/dictionary';
 import {
   breakdownChipsFor,
   extractBreakdownChips,
@@ -35,7 +40,7 @@ import {
   type BreakdownChip,
 } from '@/lib/dictionary/breakdown';
 import { UI_LEXICON_CHARS } from '@/lib/hanzi-chrome/lexicon';
-import { pinyinForText } from '@/lib/pinyin/pinyin';
+import { numberedToMarked, pinyinForText } from '@/lib/pinyin/pinyin';
 import { Segmented, SectionLabel } from '@/components/ui/controls';
 import { Button } from '@/components/ui/button';
 import { DockedInspector } from '@/components/ui/DockedInspector';
@@ -146,9 +151,6 @@ export function DictionaryWorkspace() {
 
   const words = results?.words ?? [];
   const chars = results?.chars ?? [];
-  const showWords = mode !== 'characters';
-  const showChars = mode !== 'words';
-  const hasContent = (showWords && words.length > 0) || (showChars && chars.length > 0);
 
   // ------------------------------------------------ §5.1 breakdown strip chips
   // Per-WORD segmentation (segmentit) with CC-CEDICT verification: word
@@ -181,6 +183,44 @@ export function DictionaryWorkspace() {
   const charStates = useCharStates(chips.filter((c) => !c.word).map((c) => c.term));
   const wordStates = useLearnerStates(chips.filter((c) => c.word).map((c) => c.term));
 
+  // ------------------------------------------------ §V5.7 phrase words
+  // FULL-SENTENCE view only (no chip focused): the dictionary-verified word
+  // segments of the typed phrase render as first-class word rows — typing
+  // 我想学习中文 surfaces 我 / 想 / 学习 / 中文 entries directly instead of
+  // "No CC-CEDICT match". A chip focus keeps the focused term's own results.
+  const phraseKey = chips.filter((c) => c.word).map((c) => c.term).join('\u0001');
+  const phraseWords = useLiveQuery(
+    async (): Promise<WordHit[]> => {
+      if (!stripVisible || activeChip !== null) return [];
+      const terms = phraseKey ? phraseKey.split('\u0001') : [];
+      if (!terms.length) return [];
+      const rows = await Promise.all(terms.map((t) => lookupWord(t)));
+      const hits: WordHit[] = [];
+      for (let i = 0; i < rows.length; i++) {
+        const w = rows[i];
+        if (!w) continue;
+        hits.push({
+          word: w,
+          pinyinMarked: w.r.map((r) => numberedToMarked(r.p)).join(' / '),
+          firstDef: w.r[0]?.d[0] ?? '',
+          score: 100 - i,
+          matched: 'hanzi',
+          exampleCount: (await getExamples(w.s)).length,
+        });
+      }
+      return hits;
+    },
+    [phraseKey, stripVisible, activeChip],
+  );
+
+  const showWords = mode !== 'characters';
+  const showChars = mode !== 'words';
+  const phrase = phraseWords ?? [];
+  // skip when the "phrase" IS the query (typing 学习 shows its own word row
+  // already — no duplicated section)
+  const phraseActive = stripVisible && activeChip === null && phrase.length > 0 && phraseKey !== activeSearchTerm;
+  const hasContent = (showWords && words.length > 0) || (showChars && chars.length > 0) || (showWords && phraseActive);
+
   /** chip click — PRIMARY: focus the term's full search; SECONDARY (kept from
    * the old strip): a single-character chip also opens the char detail panel */
   function focusChip(chip: BreakdownChip) {
@@ -192,7 +232,7 @@ export function DictionaryWorkspace() {
   }
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex h-full flex-col" data-hanzi-selectable>
       {/* search header */}
       <div className="shrink-0 border-b border-hairline bg-surface px-4 py-3">
         <div className="flex items-center gap-2">
@@ -332,6 +372,14 @@ export function DictionaryWorkspace() {
             </EmptyStateCard>
           ) : (
             <div className="space-y-5">
+              {showWords && phraseActive && (
+                <section aria-label="Phrase words">
+                  <SectionLabel>Phrase words · 词组</SectionLabel>
+                  <div className="mt-2">
+                    <WordResultsList hits={phrase} onOpen={openWord} />
+                  </div>
+                </section>
+              )}
               {showWords && words.length > 0 && (
                 <section aria-label="Word results">
                   <SectionLabel>Words · {words.length}</SectionLabel>

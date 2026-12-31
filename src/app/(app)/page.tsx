@@ -36,6 +36,7 @@ import {
   LibraryStats,
   QuickLinks,
 } from '@/components/dashboard/SidePanels';
+import { Reveal } from '@/components/ui/Reveal';
 
 type Overview = {
   due: number;
@@ -113,28 +114,53 @@ export default function DashboardPage() {
   return (
     <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
       {/* Beijing eave hero — real due count, honest focus minutes, daily CTAs */}
-      <DashboardHero due={overview.due} tracked={overview.tracked} focusMinutes={todayMinutes} />
+      <Reveal>
+        <DashboardHero due={overview.due} tracked={overview.tracked} focusMinutes={todayMinutes} />
+      </Reveal>
 
-      {/* Asymmetric 65/35 grid */}
+      {/* Asymmetric 65/35 grid — sections rise in sequence (移步换景), the
+          stagger capped at 200ms so below-fold panels stay immediate */}
       <div className="mt-6 grid grid-cols-1 items-start gap-6 lg:mt-8 lg:grid-cols-[minmax(0,65fr)_minmax(0,35fr)] lg:gap-8">
         {/* Main 65% column */}
         <div className="flex min-w-0 flex-col gap-6 lg:border-r lg:border-hairline lg:pr-8">
-          <MilestoneCard />
-          <RoiScatter />
-          <ReadingBars />
-          <SkillMatrix />
+          <Reveal delay={40}>
+            <MilestoneCard />
+          </Reveal>
+          <Reveal delay={80}>
+            <RoiScatter />
+          </Reveal>
+          <Reveal delay={120}>
+            <ReadingBars />
+          </Reveal>
+          <Reveal delay={160}>
+            <SkillMatrix />
+          </Reveal>
           {/* WS4: HSK Curriculum Advisor action card — deep-links into /progress?hsk-advisor=1 */}
-          <AdvisorCard />
-          <ActivityLedger />
+          <Reveal delay={200}>
+            <AdvisorCard />
+          </Reveal>
+          <Reveal delay={220}>
+            <ActivityLedger />
+          </Reveal>
         </div>
 
         {/* Side 35% column */}
         <aside className="flex min-w-0 flex-col gap-6" aria-label="Due, library and model stats">
-          <DueStrip due={overview.due} byTrack={overview.by} />
-          <LibraryStats />
-          <FsrsStats />
-          <LearnerModelCard />
-          <QuickLinks />
+          <Reveal delay={60}>
+            <DueStrip due={overview.due} byTrack={overview.by} />
+          </Reveal>
+          <Reveal delay={100}>
+            <LibraryStats />
+          </Reveal>
+          <Reveal delay={140}>
+            <FsrsStats />
+          </Reveal>
+          <Reveal delay={180}>
+            <LearnerModelCard />
+          </Reveal>
+          <Reveal delay={210}>
+            <QuickLinks />
+          </Reveal>
         </aside>
       </div>
     </div>

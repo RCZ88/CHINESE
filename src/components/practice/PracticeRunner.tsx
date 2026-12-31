@@ -273,7 +273,7 @@ export function PracticeRunner({ title, items, onResult, onSkip, onFinish, onExi
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* progress header */}
-      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-hairline bg-surface px-4 py-2 sm:px-6">
+      <div className="glass-nav flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-hairline px-4 py-2 sm:px-6">
         <span className="shrink-0 font-mono text-[13px] font-medium text-ink tabular-nums">
           {index + 1} / {total}
         </span>
@@ -358,7 +358,7 @@ export function PracticeRunner({ title, items, onResult, onSkip, onFinish, onExi
       </div>
 
       {/* fixed bottom dock */}
-      <div className="sticky bottom-0 shrink-0 border-t border-hairline bg-surface px-4 py-3 sm:px-6">
+      <div className="glass-nav sticky bottom-0 shrink-0 border-t border-hairline px-4 py-3 sm:px-6">
         <div className="mx-auto flex w-full max-w-[720px] flex-wrap items-center justify-between gap-3">
           {st.verdict ? (
             <Button variant="primary" onClick={() => void advance()} disabled={busy}>

@@ -17,7 +17,10 @@ import { saveLessonArtifact } from '../lessons/save';
 import { parseTaskArtifact, compileBridgePrompt, diffForTask, fingerprintArtifact } from './tasks';
 import { applyAutonomousBundle } from './bundle';
 import type { AiTaskType, AiTransport, StagedChangeset, AiActionBatch, TaskRequest, UndoOp } from './types';
-import type { ExamRunRow, SpeakingExerciseRow, CurriculumNodeRow } from '../domain/types';
+import type { ExamRunRow, SpeakingExerciseRow, CurriculumNodeRow, LessonRelationRow } from '../domain/types';
+import { analyzePassage } from '../analysis/analyze';
+import { createNote } from '../notes/clips';
+import { applyTutorPlanChangeset } from './tasks';
 
 // ---------------------------------------------------------------------------
 // Mode A — manual web-chat exchange (zero API keys)
@@ -306,6 +309,73 @@ export async function applyChangeset(id: string): Promise<{ ok: boolean; batchId
       undoOps.push({ op: 'delete-row', table: 'lessons', id: saved.id });
       break;
     }
+    case 'tutor-plan': {
+      // self-contained apply: applyTutorPlan persists the TutorPlanRow, writes
+      // its own undoable AiActionBatch, audits, and marks this changeset
+      // applied — nothing left for the generic tail to do
+      const out = await applyTutorPlanChangeset(id);
+      if (!out.ok) return { ok: false, error: out.error };
+      return { ok: true, batchId: out.batchId };
+    }
+    case 'passage': {
+      // V5.8 relay create_passage — end-to-end wiring: the SAME analyzePassage
+      // the reader composer uses segments the text; the row lands in
+      // db.passages ready to open (undo deletes exactly it)
+      const a = cs.artifact as { title: string; text: string; source?: 'paste' | 'note' | 'ocr' | 'file' };
+      const analysis = await analyzePassage(a.text, { recordSightings: false });
+      const now = Date.now();
+      const passageId = `passage_${ulid().toLowerCase()}`;
+      await db.passages.put({
+        id: passageId,
+        title: a.title || 'Relay passage',
+        text: a.text,
+        createdAt: now,
+        updatedAt: now,
+        sentences: analysis.sentences.map((s) => ({
+          i: s.i,
+          text: s.text,
+          segments: s.tokens.map((t, ti) => ({ i: ti, text: t.text, isPunct: t.isPunct })),
+        })),
+        boundariesEdited: false,
+        source: a.source ?? 'paste',
+      });
+      undoOps.push({ op: 'delete-row', table: 'passages', id: passageId });
+      break;
+    }
+    case 'lesson-link': {
+      // V5.8 relay link_lessons — ONE additive lessonRelations row (undo deletes it)
+      const a = cs.artifact as {
+        fromLessonId: string;
+        toLessonId: string;
+        relation: LessonRelationRow['relation'];
+        note?: string;
+      };
+      const relId = `rel_${ulid().toLowerCase()}`;
+      await db.lessonRelations.put({
+        id: relId,
+        fromLessonId: a.fromLessonId,
+        toLessonId: a.toLessonId,
+        relation: a.relation,
+        relationType: a.relation,
+        note: a.note,
+        origin: 'ai',
+        createdAt: Date.now(),
+      });
+      undoOps.push({ op: 'delete-row', table: 'lessonRelations', id: relId });
+      break;
+    }
+    case 'ask-human': {
+      // V5.8 relay ask_human — surfaces as a note (tags relay/ask-human);
+      // answering happens wherever the learner reads notes
+      const a = cs.artifact as { question: string; context?: string };
+      const note = await createNote({
+        title: `问 · ${a.question.slice(0, 48)}${a.question.length > 48 ? '…' : ''}`,
+        body: `${a.question}${a.context ? `\n\nContext: ${a.context}` : ''}\n\n(Staged by the AI Relay — answer, then let the assistant continue.)`,
+        tags: ['relay', 'ask-human'],
+      });
+      undoOps.push({ op: 'delete-row', table: 'notes', id: note.id });
+      break;
+    }
     case 'autonomous-bundle': {
       // v5 Workstream 2: multi-lesson autonomous network bundles. Generic
       // paths (old drawer / MCP staged apply) run with the default all-checked
@@ -369,6 +439,8 @@ export async function undoBatch(batchId: string): Promise<{ ok: boolean; error?:
       else if (op.table === 'curriculumNodes') await db.curriculumNodes.delete(op.id);
       else if (op.table === 'notes') await db.notes.delete(op.id);
       else if (op.table === 'vocabGroups') await db.vocabGroups.delete(op.id);
+      else if (op.table === 'passages') await db.passages.delete(op.id);
+      else if (op.table === 'tutorPlans') await db.tutorPlans.delete(op.id);
     } else if (op.op === 'restore-meta') {
       if (op.before === null || op.before === undefined) {
         await db.meta.delete(op.key);

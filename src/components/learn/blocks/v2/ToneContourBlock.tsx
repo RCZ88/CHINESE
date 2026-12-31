@@ -139,7 +139,7 @@ export function ToneContourBlock({ block }: { block: ToneBlock }) {
           <Link
             href={speakingCharsHref(chars)}
             title="Open these characters in the Sentence Studio — per-syllable pinyin, recording and pitch contour overlay"
-            className="state-change inline-flex items-center gap-1.5 rounded-card border border-hairline bg-surface px-2 py-1 text-[11px] text-ink-2 hover:border-strong"
+            className="state-change inline-flex items-center gap-1.5 glass-card px-2 py-1 text-[11px] text-ink-2 hover:border-strong"
           >
             <AudioLines size={12} aria-hidden /> Practice these in the Speaking Studio
           </Link>

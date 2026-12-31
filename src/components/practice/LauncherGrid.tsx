@@ -23,6 +23,7 @@ import {
 import type { PracticeKind } from '@/lib/domain/types';
 import { PRACTICE_LABELS } from '@/lib/practice/builder';
 import { cn } from '@/lib/utils';
+import { PageMotif } from '@/components/art/PageMotif';
 
 type KindMeta = {
   icon: LucideIcon;
@@ -88,8 +89,9 @@ export function LauncherGrid({
 }) {
   const kinds = Object.keys(KIND_META) as PracticeKind[];
   return (
-    <div className="mx-auto w-full max-w-[980px] px-4 py-8 sm:px-6">
-      <header className="mb-6">
+    <div className="mx-auto w-full max-w-[980px] px-4 py-8 sm:px-6" data-hanzi-selectable>
+      <header className="mb-6 flex flex-wrap items-end justify-between gap-3">
+        <div>
         <div className="seal-label text-cinnabar">Targeted practice</div>
         <h1 className="mt-1.5 text-[20px] font-semibold text-ink">
           Drill what is actually weak
@@ -99,6 +101,8 @@ export function LauncherGrid({
           model, mistakes and real dictionary data. Results stay linked to the
           concepts you exercised — FSRS review cards are never rated here.
         </p>
+        </div>
+        <PageMotif page="practice" size={48} showLabel={false} />
       </header>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -112,7 +116,7 @@ export function LauncherGrid({
               type="button"
               onClick={() => onSelect(kind)}
               aria-label={`Start ${PRACTICE_LABELS[kind]} practice`}
-              className="sheet-tactile flex h-full flex-col items-start gap-3 rounded-card border border-hairline bg-surface p-4 text-left state-change hover:border-strong"
+              className="sheet-tactile flex h-full flex-col items-start gap-3 glass-card p-4 text-left state-change hover:border-strong"
             >
               <div className="flex w-full items-center justify-between gap-2">
                 <span className="inline-flex h-8 w-8 items-center justify-center rounded-chip border border-hairline bg-subtle text-ink-2">

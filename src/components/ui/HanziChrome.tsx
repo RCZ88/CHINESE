@@ -42,6 +42,9 @@ export type HanziChromeProps = {
   hanzi: string;
   /** concise English caption; defaults to the curated lexicon meaning */
   en?: string;
+  /** compact: hide the English caption tier — for tight chrome contexts
+   *  (the 52px top-bar view tabs), where the full 3-tier lockup would clip */
+  compact?: boolean;
   /** hanzi font-size (px); default 15 */
   size?: number;
   /** center-align the lockup (nav tabs); default left */
@@ -63,7 +66,7 @@ type PopoverState = {
   chars: ChromeCharEntry[];
 };
 
-export function HanziChrome({ hanzi, en, size = 15, center = false, quiet = false, className }: HanziChromeProps) {
+export function HanziChrome({ hanzi, en, size = 15, center = false, quiet = false, compact = false, className }: HanziChromeProps) {
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
   const [anchor, setAnchor] = React.useState<DOMRect | null>(null);
@@ -141,7 +144,7 @@ export function HanziChrome({ hanzi, en, size = 15, center = false, quiet = fals
       >
         <span className="hz-py">{microPy}</span>
         <span className="hz-zh">{hanzi}</span>
-        {caption ? <span className="hz-en">{caption}</span> : null}
+        {caption && !compact ? <span className="hz-en">{caption}</span> : null}
       </span>
 
       {open && anchor && !quiet && (

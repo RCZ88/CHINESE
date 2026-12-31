@@ -83,7 +83,7 @@ export function CharDetailPanel({
 
   if (!char) {
     return (
-      <EmptyStateCard title="Draw a character to look it up">
+      <EmptyStateCard title="Draw a character to look it up" motif="scroll">
         <p>
           Write a character in the canvas with the Tian-Zi-Ge guides. After each stroke, the matcher ranks candidates from
           the local Make-Me-A-Hanzi stroke library — pick one to open its full detail here.

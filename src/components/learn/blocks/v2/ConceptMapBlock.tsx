@@ -34,7 +34,7 @@ export function ConceptMapBlock({ block }: { block: MapBlock }) {
           <li key={node.id} className="relative pb-2.5 last:pb-0">
             <span className="absolute -left-4 top-[13px] hidden h-px w-3 bg-hairline sm:block" aria-hidden />
             <div
-              className="sheet-tactile rounded-card border border-hairline bg-surface px-3 py-2"
+              className="glass-card px-3 py-2"
               id={`${block.id}-node-${node.id}`}
             >
               <div className="flex flex-wrap items-baseline gap-1.5">

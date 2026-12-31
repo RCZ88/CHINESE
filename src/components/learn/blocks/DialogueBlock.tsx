@@ -110,7 +110,7 @@ export function DialogueBlock({
                     </div>
                   ) : (
                     <RoleSpanText
-                      className="mt-0.5 block font-mono text-[11px] text-ink-3"
+                      className="pinyin-line mt-0.5 block font-mono text-[11px] text-ink-3"
                       text={l.pinyin}
                     />
                   )}

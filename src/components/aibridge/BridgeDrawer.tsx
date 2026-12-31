@@ -295,13 +295,31 @@ export function BridgeExchangeDrawer({
   /** called with the created lesson ids after a bundle apply (defaults to closing the drawer) */
   onApplied?: (createdLessonIds: string[]) => void;
 }) {
-  if (!open) return null;
+  /* V5.6: the drawer stays mounted through a 280ms exit sweep instead of
+     vanishing on close. `entered` drives the translate/opacity classes on
+     the shell; after the sweep the component unmounts for real. */
+  const [mounted, setMounted] = React.useState(open);
+  const [entered, setEntered] = React.useState(false);
+
+  React.useEffect(() => {
+    if (open) {
+      setMounted(true);
+      const raf = requestAnimationFrame(() => requestAnimationFrame(() => setEntered(true)));
+      return () => cancelAnimationFrame(raf);
+    }
+    setEntered(false);
+    const t = window.setTimeout(() => setMounted(false), 300);
+    return () => window.clearTimeout(t);
+  }, [open]);
+
+  if (!mounted) return null;
   return (
     <BridgeDrawerInner
       key={`${request?.task ?? 'copilot'}:${request?.intent ?? ''}:${request?.context?.version ?? 0}`}
       request={request}
       setOpen={setOpen}
       onApplied={onApplied}
+      entered={entered}
     />
   );
 }
@@ -340,12 +358,15 @@ function BridgeDrawerInner({
   setOpen,
   onApplied,
   shell = 'drawer',
+  entered = true,
 }: {
   request: TaskRequest | null;
   setOpen: (v: boolean) => void;
   onApplied?: (createdLessonIds: string[]) => void;
   /** 'drawer' = fixed overlay shell (AppShell) · 'panel' = embedded, no overlay (AiCopilotDrawer) */
   shell?: 'drawer' | 'panel';
+  /** V5.6 enter/exit phase — only meaningful for the 'drawer' shell */
+  entered?: boolean;
 }) {
   /** copilot = the autonomous default; task = the legacy per-task exchange; relay = the V5 relay loop paste door */
   const [mode, setMode] = React.useState<'copilot' | 'task' | 'relay'>(request ? 'task' : 'copilot');
@@ -629,8 +650,20 @@ function BridgeDrawerInner({
   }
   return (
     <div className="fixed inset-0 z-[60] flex justify-end" role="dialog" aria-label="AI Copilot">
-      <div className="absolute inset-0 bg-black/25" onClick={() => setOpen(false)} />
-      <aside className="drawer-enter relative flex h-full w-full max-w-[560px] flex-col border-l border-strong bg-surface">
+      <div
+        className={cn(
+          'absolute inset-0 bg-black/25 transition-opacity duration-[240ms]',
+          entered ? 'opacity-100' : 'opacity-0',
+        )}
+        onClick={() => setOpen(false)}
+      />
+      <aside
+        className={cn(
+          'relative flex h-full w-full max-w-[560px] flex-col border-l border-strong bg-surface',
+          'transition-transform duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)]',
+          entered ? 'translate-x-0' : 'translate-x-full',
+        )}
+      >
         {shellContent}
       </aside>
     </div>

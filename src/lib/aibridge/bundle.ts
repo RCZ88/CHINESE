@@ -28,6 +28,8 @@ import {
   type AutonomousBundle,
   type BundleSelection,
 } from './bundle-schema';
+import { nodeAliasesFor } from '@/lib/curriculum/compat';
+import { updateLesson } from '@/lib/db/db';
 
 // ---------------------------------------------------------------------------
 // Stage
@@ -213,7 +215,7 @@ export async function applyAutonomousBundle(
     const saved = await saveLessonArtifact(candidate, cs.transport === 'manual' ? 'manual' : 'ai-generated');
     if (!saved.ok) continue; // stage-time validation passed; defensive skip only
     // enrich the saved row with v5 network fields (difficulty, batchId)
-    await db.lessons.update(saved.id, {
+    await updateLesson(saved.id, {
       ...(difficulty ? { difficulty, difficultySource: 'ai' as const } : {}),
       batchId,
       kind: 'standalone',
@@ -246,6 +248,7 @@ export async function applyAutonomousBundle(
       id: relId,
       fromLessonId: lr.fromLessonId,
       toLessonId: lr.toLessonId,
+      relation: lr.relationType,
       relationType: lr.relationType,
       batchId,
       note: lr.note,
@@ -263,7 +266,7 @@ export async function applyAutonomousBundle(
     await db.curriculumNodes.put({
       id,
       parentId: node.parentId ?? null,
-      kind: node.kind,
+      ...nodeAliasesFor({ kind: node.kind, order: node.order }),
       title: node.title,
       track: node.track,
       order: node.order,
@@ -290,7 +293,7 @@ export async function applyAutonomousBundle(
     const payload = practiceToLessonPayload(p, pid);
     const saved = await saveLessonArtifact(payload, cs.transport === 'manual' ? 'manual' : 'ai-generated');
     if (!saved.ok) continue;
-    await db.lessons.update(saved.id, { batchId, kind: 'practice', difficulty: 'standard', difficultySource: 'ai' });
+    await updateLesson(saved.id, { batchId, kind: 'practice', difficulty: 'standard', difficultySource: 'ai' });
     if (p.refId) refToId.set(p.refId, saved.id);
     createdLessonIds.push(saved.id);
     undoOps.push({ op: 'delete-row', table: 'lessons', id: saved.id });

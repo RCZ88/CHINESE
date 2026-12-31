@@ -38,7 +38,7 @@ export function TutorInlineRenderer({
   const leadIsChinese = chineseShare(answer.answer) > 0.5;
   return (
     <div className="space-y-4">
-      <article className="sheet-tactile rounded-card border border-hairline bg-surface p-4 sm:p-5" aria-label="Tutor answer">
+      <article className="glass-card p-4 sm:p-5" aria-label="Tutor answer">
         <SectionLabel className="mb-2">Answer</SectionLabel>
         {leadIsChinese ? (
           <p className="zh-example text-ink">{answer.answer}</p>
@@ -59,7 +59,7 @@ export function TutorInlineRenderer({
           mixed-language intents carry these alongside the blocks) */}
       {answer.naturalMandarinSuggestions?.length ? (
         <article
-          className="rounded-card border border-hairline bg-surface p-4"
+          className="glass-card p-4"
           aria-label="Natural Mandarin suggestions"
         >
           <header className="mb-3 flex flex-wrap items-center gap-2">
@@ -78,7 +78,7 @@ export function TutorInlineRenderer({
         </article>
       ) : null}
       {answer.corrections?.length ? (
-        <article className="rounded-card border border-hairline bg-surface p-4" aria-label="Corrections">
+        <article className="glass-card p-4" aria-label="Corrections">
           <header className="mb-3 flex flex-wrap items-center gap-2">
             <span className="seal-label text-ink-3">corrections</span>
             <span className="text-[13px] font-semibold text-ink">Your attempt, fixed</span>
@@ -121,7 +121,7 @@ function AnswerBlockView({
 }) {
   const clip = onSaveClip ? clipFromBlock(block) : null;
   return (
-    <article className="rounded-card border border-hairline bg-surface p-4" aria-label={`Block ${index + 1} — ${block.type}`}>
+    <article className="glass-card p-4" aria-label={`Block ${index + 1} — ${block.type}`}>
       <header className="mb-3 flex flex-wrap items-center gap-2">
         <span className="font-mono text-[11px] text-ink-3">{index + 1}</span>
         <span className="seal-label text-ink-3">{block.type}</span>
@@ -385,14 +385,14 @@ function KnowledgeLinkBlock({
             type="button"
             title={link.why ?? `Open ${link.kind ?? 'this item'} in the dictionary`}
             onClick={() => onOpenEntity({ kind: link.kind, key: link.key })}
-            className="hl-frame hl-hover state-change rounded-card border border-hairline bg-surface px-2 py-1 text-left"
+            className="hl-frame hl-hover state-change glass-card px-2 py-1 text-left"
           >
             <span className="font-hanzi text-[14px]">{link.label}</span>
             {link.kind ? <span className="ml-1.5 font-mono text-[10px] text-ink-3">{link.kind}</span> : null}
             {link.why ? <span className="block text-[10px] leading-snug text-ink-3">{link.why}</span> : null}
           </button>
         ) : (
-          <span key={i} className="hl-frame rounded-card border border-hairline bg-surface px-2 py-1" title={link.why}>
+          <span key={i} className="hl-frame glass-card px-2 py-1" title={link.why}>
             <span className="font-hanzi text-[14px]">{link.label}</span>
             {link.kind ? <span className="ml-1.5 font-mono text-[10px] text-ink-3">{link.kind}</span> : null}
           </span>

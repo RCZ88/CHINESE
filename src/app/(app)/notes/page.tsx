@@ -86,7 +86,7 @@ export default function NotesPage() {
   }
 
   return (
-    <div className="flex min-h-full flex-col lg:h-full">
+    <div className="flex min-h-full flex-col lg:h-full" data-hanzi-selectable>
       <header className="flex shrink-0 flex-col gap-2 border-b border-hairline bg-surface px-4 py-3">
         {/* v5.5 bilingual page title lockup — 藏书阁 / Notes Archive */}
         <div className="flex flex-wrap items-end justify-between gap-2">

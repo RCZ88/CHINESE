@@ -29,7 +29,7 @@ export function WordDefinitionBlock({ block }: { block: DefinitionBlock }) {
 
       <ol className="space-y-2">
         {block.senses.map((sense, i) => (
-          <li key={i} className="sheet-tactile rounded-card border border-hairline bg-surface px-3 py-2.5">
+          <li key={i} className="glass-card px-3 py-2.5">
             <p className="text-[14px] leading-relaxed text-ink">
               <span className="mr-1.5 font-mono text-[11px] text-ink-3">{i + 1}.</span>
               {sense.gloss}

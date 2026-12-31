@@ -36,7 +36,7 @@ const CANVAS = 'var(--bg-canvas)';
  *  the hover-glowing seam, two pendulum palace lanterns, drifting mist. */
 function BeijingGatehouse() {
   return (
-    <svg viewBox="0 0 280 124" aria-hidden="true" className="h-[124px] w-full max-w-[280px] overflow-visible">
+    <svg viewBox="0 0 280 124" aria-hidden="true" className="h-[96px] w-full max-w-[218px] overflow-visible">
       <line x1="18" y1="106" x2="262" y2="106" stroke={INK2} strokeWidth="0.9" strokeOpacity="0.45" />
       {/* Courtyard mist curls */}
       <path className="anim-mist" d="M34 52 Q58 46 82 52 T122 50" fill="none" stroke={INK2} strokeWidth="0.9" strokeOpacity="0.35" />
@@ -71,7 +71,7 @@ function BeijingGatehouse() {
  *  octagonal lattice window, expanding pond ripples and shimmer. */
 function SuzhouPavilion() {
   return (
-    <svg viewBox="0 0 280 124" aria-hidden="true" className="h-[124px] w-full max-w-[280px] overflow-visible">
+    <svg viewBox="0 0 280 124" aria-hidden="true" className="h-[96px] w-full max-w-[218px] overflow-visible">
       <line x1="18" y1="106" x2="262" y2="106" stroke={INK2} strokeWidth="0.9" strokeOpacity="0.45" />
       {/* Expanding concentric pond ripples below the horizon */}
       <ellipse className="anim-ripple-1" cx="140" cy="114" rx="14" ry="3" fill="none" stroke={JADE} strokeWidth="0.9" />
@@ -101,7 +101,7 @@ function SuzhouPavilion() {
  *  flickering latticed study window, one floating petal. */
 function HuizhouGableWall() {
   return (
-    <svg viewBox="0 0 280 124" aria-hidden="true" className="h-[124px] w-full max-w-[280px] overflow-visible">
+    <svg viewBox="0 0 280 124" aria-hidden="true" className="h-[96px] w-full max-w-[218px] overflow-visible">
       <line x1="18" y1="106" x2="262" y2="106" stroke={INK2} strokeWidth="0.9" strokeOpacity="0.45" />
       {/* Drifting mountain ink-mist behind the roofline */}
       <path className="anim-mist" d="M36 44 Q90 34 140 42 T244 38" fill="none" stroke={INK2} strokeWidth="1.2" strokeOpacity="0.32" />
@@ -131,7 +131,7 @@ function HuizhouGableWall() {
  *  breathing lantern dots, and the counter-rotating brass armillary. */
 function XianTower() {
   return (
-    <svg viewBox="0 0 280 124" aria-hidden="true" className="h-[124px] w-full max-w-[280px] overflow-visible">
+    <svg viewBox="0 0 280 124" aria-hidden="true" className="h-[96px] w-full max-w-[218px] overflow-visible">
       <line x1="18" y1="106" x2="262" y2="106" stroke={INK2} strokeWidth="0.9" strokeOpacity="0.45" />
       {/* Tier 1 */}
       <rect x="92" y="86" width="96" height="20" fill={WASH_WALL} stroke={INK} strokeWidth="1.5" />
@@ -152,10 +152,12 @@ function XianTower() {
       <rect x="114" y="48" width="52" height="13" fill={WASH_WALL} stroke={INK} strokeWidth="1.5" />
       <path d="M106 48 H174 L166 43 H114 Z" fill={WASH_ROOF} stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
       <path d="M120 43 L140 30 L160 43 Z" fill={WASH_ROOF} stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
-      {/* Breathing balcony lantern dots */}
-      <circle className="anim-glow" cx="140" cy="96" r="2.6" fill={GOLD_BRIGHT} />
-      <circle className="anim-glow" cx="140" cy="74" r="2.2" fill={GOLD_BRIGHT} />
-      <circle className="anim-glow" cx="140" cy="55" r="1.9" fill={GOLD_BRIGHT} />
+      {/* Breathing balcony lantern dots — staggered beacon cascade on card hover */}
+      <g className="xa-beacons">
+        <circle className="anim-glow" cx="140" cy="96" r="2.6" fill={GOLD_BRIGHT} />
+        <circle className="anim-glow" cx="140" cy="74" r="2.2" fill={GOLD_BRIGHT} />
+        <circle className="anim-glow" cx="140" cy="55" r="1.9" fill={GOLD_BRIGHT} />
+      </g>
       {/* Counter-rotating brass armillary sphere atop the spire */}
       <g className="anim-arm-outer">
         <circle cx="140" cy="19" r="10.5" fill="none" stroke={GOLD} strokeWidth="1.1" strokeDasharray="5 3" />

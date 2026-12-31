@@ -147,6 +147,100 @@ export function toRecognitionSpace(
   return { strokes: out, bounds };
 }
 
+// ---------------------------------------------------------------------------
+// Recognizer decimation (V5.7 recognition rescue)
+// ---------------------------------------------------------------------------
+
+/**
+ * Douglas-Peucker tolerance as a fraction of the character's union-bbox max
+ * side. Calibrated by scripts/hw-realistic-probe.mjs (38 chars, deterministic
+ * seed): dense pointer streams make hanzi_lookup return [] for EVERY real
+ * draw (the engine's reference form is sparse corner-point polylines); DP
+ * decimation at ε ≈ 5.5% of the character box restores top-1 to 92–97% and
+ * top-5 to 100% on dense+jittered input, while clean input stays at 97%.
+ * Fraction-based (not absolute) because the u8 engine sees wobble relative to
+ * the character box, whatever the canvas size.
+ */
+export const DP_EPS_FRACTION = 0.055;
+/** Absolute floor (canvas px) so a tiny bbox can never drive ε to ~0. */
+export const DP_EPS_FLOOR = 6;
+
+/**
+ * Iterative Douglas-Peucker simplification of ONE stroke. Endpoints are always
+ * kept; ε is in the same units as the points. Pure — no allocation beyond the
+ * keep mask + output array.
+ */
+export function simplifyStroke<T extends { x: number; y: number }>(points: T[], eps: number): T[] {
+  const n = points.length;
+  if (n < 3 || eps <= 0) return points.slice();
+  const keep = new Uint8Array(n);
+  keep[0] = 1;
+  keep[n - 1] = 1;
+  const stack: [number, number][] = [[0, n - 1]];
+  const sqEps = eps * eps;
+  while (stack.length) {
+    const [i, j] = stack.pop()!;
+    if (j - i < 2) continue;
+    const a = points[i];
+    const b = points[j];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len2 = dx * dx + dy * dy || 1e-9;
+    let maxD = -1;
+    let idx = -1;
+    for (let k = i + 1; k < j; k++) {
+      const p = points[k];
+      let t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const px = a.x + t * dx - p.x;
+      const py = a.y + t * dy - p.y;
+      const d2 = px * px + py * py;
+      if (d2 > maxD) {
+        maxD = d2;
+        idx = k;
+      }
+    }
+    if (maxD > sqEps && idx > 0) {
+      keep[idx] = 1;
+      stack.push([i, idx], [idx, j]);
+    }
+  }
+  const out: T[] = [];
+  for (let i = 0; i < n; i++) if (keep[i]) out.push(points[i]);
+  return out;
+}
+
+/**
+ * Decimate drawn strokes into the sparse corner-point form the hanzi_lookup
+ * engine expects (V5.7 root-cause fix): per-stroke Douglas-Peucker at
+ * ε = DP_EPS_FRACTION × (union-bbox max side), floored at DP_EPS_FLOOR canvas
+ * px. Stroke ORDER and DIRECTION are preserved; the return value is always a
+ * fresh array (input untouched); metadata fields survive on kept points.
+ *
+ * Why: a real pointer draw is dense (one point per ≥1.2px — hundreds per
+ * stroke). The engine returns ZERO candidates for dense input, so every real
+ * draw silently fell back to the weak geometric matcher (see the measured
+ * table in reports/v57-recognition-and-density-plan.md §1.1).
+ */
+export function decimateForRecognizer<T extends { x: number; y: number }>(strokes: T[][]): T[][] {
+  if (!strokes.length) return [];
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const s of strokes) {
+    for (const p of s) {
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+    }
+  }
+  if (!isFinite(minX)) return strokes.map((s) => s.slice());
+  const eps = Math.max(DP_EPS_FLOOR, DP_EPS_FRACTION * Math.max(maxX - minX, maxY - minY));
+  return strokes.map((s) => simplifyStroke(s, eps));
+}
+
 /**
  * Optional per-stroke capture metadata for the local recognition ledger:
  * duration (ms) and mean pressure, when the device exposed them.

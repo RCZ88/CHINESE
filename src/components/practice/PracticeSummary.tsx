@@ -91,7 +91,7 @@ export function PracticeSummaryView({
                   const row = (
                     <li
                       key={c.key}
-                      className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-card border border-hairline bg-surface px-3 py-2"
+                      className="flex flex-wrap items-center gap-x-3 gap-y-1 glass-card px-3 py-2"
                     >
                       <span
                         className={cn(

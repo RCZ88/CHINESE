@@ -6,7 +6,8 @@
  * here is pure and deterministic — identical data renders an identical graph
  * (the tests assert this). Components import these; tests import these.
  */
-import { LESSON_DIFFICULTY_LABELS, LESSON_RELATION_LABELS } from '@/lib/domain/types';
+import { LESSON_DIFFICULTY_LABELS, LESSON_RELATION_LABELS, type CurriculumNodeKind } from '@/lib/domain/types';
+import { relType, nodeKindOf } from '@/lib/curriculum/compat';
 import type {
   CurriculumChapterRow,
   CurriculumNodeRow,
@@ -99,6 +100,16 @@ export const EDGE_STYLES: Record<LessonRelationType, RelationEdgeStyle> = {
   contrasts: { stroke: 'var(--ochre)', dash: '2 4', width: 2, label: LESSON_RELATION_LABELS.contrasts },
   branch: { stroke: 'var(--lacquer)', dash: '', width: 3.5, label: LESSON_RELATION_LABELS.branch },
   related: { stroke: 'var(--strong)', dash: '', width: 1.25, label: LESSON_RELATION_LABELS.related },
+  // V4/V5.8 relay + knowledge vocabulary — inherits the related-edge grammar
+  'builds-on': { stroke: 'var(--accent-jade)', dash: '', width: 1.6, label: 'Builds on' },
+  continues: { stroke: 'var(--accent-jade)', dash: '', width: 1.3, label: 'Continues' },
+  'contrasts-with': { stroke: 'var(--accent-cinnabar)', dash: '4 3', width: 1.3, label: 'Contrasts with' },
+  explains: { stroke: 'var(--accent-indigo)', dash: '2 3', width: 1.3, label: 'Explains' },
+  'uses-vocabulary': { stroke: 'var(--accent-ochre)', dash: '', width: 1.3, label: 'Uses vocabulary' },
+  'teaches-grammar': { stroke: 'var(--accent-indigo)', dash: '', width: 1.3, label: 'Teaches grammar' },
+  'example-of': { stroke: 'var(--accent-gold)', dash: '1 2', width: 1.1, label: 'Example of' },
+  'related-to': { stroke: 'var(--text-muted)', dash: '3 4', width: 1, label: 'Related to' },
+  'review-of': { stroke: 'var(--accent-gold)', dash: '4 4', width: 1.2, label: 'Review of' },
 };
 
 export function edgeStyleFor(relationType: LessonRelationType): RelationEdgeStyle {
@@ -151,7 +162,7 @@ export function difficultyTone(difficulty?: LessonDifficulty): 'indigo' | 'neutr
 
 export type LessonZone = { key: string; label: string; track: string };
 
-const NODE_KIND_RANK: Record<CurriculumNodeRow['kind'], number> = {
+const NODE_KIND_RANK: Record<CurriculumNodeKind, number> = {
   chapter: 0,
   section: 1,
   milestone: 2,
@@ -174,7 +185,7 @@ export type ZoneContext = {
 export function lessonZoneOf(lesson: LessonRow, ctx: ZoneContext): LessonZone {
   const attached = ctx.nodes
     .filter((n) => (n.attachLessonIds ?? []).includes(lesson.id))
-    .sort((a, b) => NODE_KIND_RANK[a.kind] - NODE_KIND_RANK[b.kind] || a.id.localeCompare(b.id))[0];
+    .sort((a, b) => NODE_KIND_RANK[nodeKindOf(a)] - NODE_KIND_RANK[nodeKindOf(b)] || a.id.localeCompare(b.id))[0];
   if (attached) {
     return { key: `node:${attached.id}`, label: attached.title, track: attached.track ?? 'curriculum' };
   }
@@ -271,7 +282,7 @@ export function topoLayers(
   const ids = new Set(lessons.map((l) => l.id));
   const typeSet = new Set<string>(edgeTypes);
   const edges = relations.filter(
-    (r) => typeSet.has(r.relationType) && ids.has(r.fromLessonId) && ids.has(r.toLessonId),
+    (r) => typeSet.has(relType(r)) && ids.has(r.fromLessonId) && ids.has(r.toLessonId),
   );
 
   const lessonsById = new Map(lessons.map((l) => [l.id, l]));
@@ -841,6 +852,15 @@ export const SYNAPSE_EDGE_CODES: Record<LessonRelationType, SynapseEdgeCode> = {
   contrasts: { key: 'cinnabar', stroke: 'var(--cinnabar)', dash: '5 4', width: 2, label: 'Contrasts 对照', marker: 'chevron' },
   branch: { key: 'gold', stroke: 'var(--accent-gold)', dash: '2 4', width: 2, label: 'Branch 分流', marker: 'dot' },
   related: { key: 'stone', stroke: 'var(--ink-3)', dash: '', width: 1.25, label: 'Related 关联', marker: 'triangle' },
+  'builds-on': { key: 'jade', stroke: 'var(--accent-jade)', dash: '', width: 1.6, label: 'Builds on', marker: 'triangle' },
+  continues: { key: 'jade', stroke: 'var(--accent-jade)', dash: '', width: 1.3, label: 'Continues', marker: 'triangle' },
+  'contrasts-with': { key: 'ink', stroke: 'var(--accent-cinnabar)', dash: '4 3', width: 1.3, label: 'Contrasts with', marker: 'triangle' },
+  explains: { key: 'ink', stroke: 'var(--accent-indigo)', dash: '2 3', width: 1.3, label: 'Explains', marker: 'triangle' },
+  'uses-vocabulary': { key: 'ink', stroke: 'var(--accent-ochre)', dash: '', width: 1.3, label: 'Uses vocabulary', marker: 'triangle' },
+  'teaches-grammar': { key: 'ink', stroke: 'var(--accent-indigo)', dash: '', width: 1.3, label: 'Teaches grammar', marker: 'triangle' },
+  'example-of': { key: 'gold', stroke: 'var(--accent-gold)', dash: '1 2', width: 1.1, label: 'Example of', marker: 'triangle' },
+  'related-to': { key: 'ink', stroke: 'var(--text-muted)', dash: '3 4', width: 1, label: 'Related to', marker: 'triangle' },
+  'review-of': { key: 'gold', stroke: 'var(--accent-gold)', dash: '4 4', width: 1.2, label: 'Review of', marker: 'triangle' },
 };
 
 export function synapseEdgeCodeFor(relationType: LessonRelationType): SynapseEdgeCode {
@@ -869,7 +889,7 @@ export function synapseChain(lessonId: string, relations: LessonRelationRow[]): 
   const up = new Map<string, string[]>();
   const down = new Map<string, string[]>();
   for (const r of relations) {
-    if (!types.has(r.relationType)) continue;
+    if (!types.has(relType(r))) continue;
     if (!down.has(r.fromLessonId)) down.set(r.fromLessonId, []);
     down.get(r.fromLessonId)?.push(r.toLessonId);
     if (!up.has(r.toLessonId)) up.set(r.toLessonId, []);

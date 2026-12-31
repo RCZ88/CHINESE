@@ -43,6 +43,8 @@ import { PassageComposer } from '@/components/reader/PassageComposer';
 import { PassageSwitcher } from '@/components/reader/PassageSwitcher';
 import { PassageBody, type Selection } from '@/components/reader/PassageBody';
 import { enrichPassage, type PinyinMode, type ReaderAnalysis, type ReaderToken } from '@/components/reader/readerModel';
+import { MasterPinyinToggle } from '@/components/learn/PinyinRuby';
+import { usePinyinPrefs } from '@/lib/pinyin/prefs';
 import { recordWordSightingSafe } from '@/components/reader/learnerCompat';
 import { cn } from '@/lib/utils';
 
@@ -68,6 +70,12 @@ export function ReaderWorkspace() {
 
   // reader controls
   const [pinyinMode, setPinyinMode] = React.useState<PinyinMode>('learning');
+  // V5.8 master pinyin — single source: prefs.master drives pinyinMode
+  const masterPinyin = usePinyinPrefs((s) => s.master);
+  const setMasterPinyin = usePinyinPrefs((s) => s.setMaster);
+  React.useEffect(() => {
+    setPinyinMode(masterPinyin ? 'learning' : 'off');
+  }, [masterPinyin]);
   const [underlineUnknown, setUnderlineUnknown] = React.useState(true);
   const [editBoundaries, setEditBoundaries] = React.useState(false);
   const [translationOn, setTranslationOn] = React.useState(false);
@@ -333,7 +341,7 @@ export function ReaderWorkspace() {
   if (emptyLibrary) {
     // Day-1: no passages — the composer is the hero.
     return (
-      <div className="h-full overflow-y-auto px-4 py-6 sm:px-6">
+      <div className="h-full overflow-y-auto px-4 py-6 sm:px-6" data-hanzi-selectable>
         <div className="mx-auto flex max-w-3xl flex-col gap-4">
           <EmptyStateCard title="No passages yet">
             Paste Chinese text to build your reading library. Sentences are segmented automatically, words join the local
@@ -367,11 +375,18 @@ export function ReaderWorkspace() {
 
       {/* toolbar row 2 — reader controls */}
       <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-hairline bg-surface px-4 py-2">
+        {/* V5.8 master pinyin — All Pinyin ON/OFF for the whole passage.
+            The chip drives prefs.master; the fine-grained Segmented below
+            syncs back (off ⇒ master OFF, else ON) so both controls agree. */}
+        <MasterPinyinToggle />
         <span className="flex items-center gap-2">
           <span className="seal-label text-ink-3">Pinyin</span>
           <Segmented
             value={pinyinMode}
-            onChange={setPinyinMode}
+            onChange={(m: PinyinMode) => {
+              setPinyinMode(m);
+              setMasterPinyin(m !== 'off');
+            }}
             size="sm"
             options={[
               { value: 'learning', label: 'Learning only', title: 'Ruby pinyin on learning / encountered / new words' },

@@ -172,7 +172,7 @@ function InlinePanel({
         {modeA.promptPreview ? (
           <details className="mt-3">
             <summary className="cursor-pointer text-[11px] text-ink-3">Inspect the full compiled prompt</summary>
-            <pre className="mt-2 max-h-72 max-w-full overflow-auto whitespace-pre-wrap rounded-card border border-hairline bg-surface p-3 font-mono text-[10px] leading-relaxed text-ink-2">
+            <pre className="mt-2 max-h-72 max-w-full overflow-auto whitespace-pre-wrap glass-card p-3 font-mono text-[10px] leading-relaxed text-ink-2">
               {modeA.promptPreview}
             </pre>
           </details>
@@ -180,7 +180,7 @@ function InlinePanel({
       </section>
 
       {/* paste-back — extract + validate as you type */}
-      <section className="rounded-card border border-hairline bg-surface p-4 sm:p-5" aria-labelledby="tutor-step2-h">
+      <section className="glass-card p-4 sm:p-5" aria-labelledby="tutor-step2-h">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 id="tutor-step2-h" className="text-[14px] font-semibold text-ink">
             Paste the tutor&apos;s answer
@@ -369,7 +369,7 @@ const PRACTICE_KIND_LABELS: Record<string, string> = {
 function PracticePanel({ plan, onPractice }: PlanActionsProps) {
   const specs = plan.practiceSpecs ?? [];
   return (
-    <section className="rounded-card border border-hairline bg-surface p-4 sm:p-5" aria-labelledby="tutor-practice-h">
+    <section className="glass-card p-4 sm:p-5" aria-labelledby="tutor-practice-h">
       <h3 id="tutor-practice-h" className="text-[14px] font-semibold text-ink">
         Planned practice
       </h3>
@@ -423,7 +423,7 @@ function PracticePanel({ plan, onPractice }: PlanActionsProps) {
 
 function StudioPanel({ plan, onStudio }: PlanActionsProps) {
   return (
-    <section className="rounded-card border border-hairline bg-surface p-4 sm:p-5" aria-labelledby="tutor-studio-h">
+    <section className="glass-card p-4 sm:p-5" aria-labelledby="tutor-studio-h">
       <h3 id="tutor-studio-h" className="text-[14px] font-semibold text-ink">
         This request is a full lesson
       </h3>
@@ -478,7 +478,7 @@ function StudioPanel({ plan, onStudio }: PlanActionsProps) {
 function ChapterPanel({ plan, chapterQueued, onQueueChapter }: PlanActionsProps) {
   const outline = plan.chapterOutline ?? [];
   return (
-    <section className="rounded-card border border-hairline bg-surface p-4 sm:p-5" aria-labelledby="tutor-chapter-h">
+    <section className="glass-card p-4 sm:p-5" aria-labelledby="tutor-chapter-h">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id="tutor-chapter-h" className="text-[14px] font-semibold text-ink">
           Chapter plan

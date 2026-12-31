@@ -4,12 +4,17 @@
  * writing exercise — English + pinyin prompt, an empty Tian-Zi-Ge plate to
  * write on (pointing at the handwriting practice page), reveal + honest
  * self-assessment. No fake stroke recognition here.
+ *
+ * V5.8 blind-front (§1.5): the hanzi stays STRICTLY off the front face
+ * (only the English/pinyin prompt + empty plate); on reveal the wax seal
+ * stamps in and the target hanzi appears on the plate.
  */
 import * as React from 'react';
 import Link from 'next/link';
 import { PenLine } from 'lucide-react';
 import type { ReviewExercise } from './exercise-data';
 import { TianZiGe } from '@/components/ui/TianZiGe';
+import { WaxSeal } from './MeaningRecall';
 
 type WritingData = Extract<ReviewExercise, { kind: 'writing' }>;
 
@@ -37,7 +42,7 @@ export function WritingExercise({ ex, submitted }: { ex: WritingData; submitted:
           </p>
           <Link
             href="/handwriting"
-            className="inline-flex w-fit items-center gap-1.5 rounded-card border border-hairline bg-surface px-2.5 py-1.5 text-[12px] font-medium text-ink-2 state-change hover:border-strong hover:text-ink"
+            className="inline-flex w-fit items-center gap-1.5 glass-card border border-hairline px-2.5 py-1.5 text-[12px] font-medium text-ink-2 state-change hover:border-strong hover:text-ink"
           >
             <PenLine size={13} />
             Open handwriting practice
@@ -51,7 +56,8 @@ export function WritingExercise({ ex, submitted }: { ex: WritingData; submitted:
       </div>
 
       {submitted && (
-        <div className="flex flex-col gap-2 border-t border-hairline pt-4">
+        <div className="relative flex flex-col gap-2 border-t border-hairline pt-4">
+          <WaxSeal />
           <div className="rounded-chip border border-ochre/40 bg-ochre-soft px-3 py-2">
             <div className="seal-label mb-0.5 text-ochre">Self-assessment</div>
             <p className="text-[13px] leading-relaxed text-ink-2">
@@ -60,7 +66,7 @@ export function WritingExercise({ ex, submitted }: { ex: WritingData; submitted:
             </p>
           </div>
           {(ex.senses.length > 0 || ex.marked) && (
-            <div className="rounded-chip border border-hairline bg-inspector px-3 py-2">
+            <div className="rounded-chip border border-hairline bg-inspector/70 px-3 py-2">
               <div className="font-mono text-[13px] text-ink-2">{ex.marked || ex.numbered}</div>
               {ex.senses.length > 0 && (
                 <ul className="mt-1 flex flex-col gap-0.5 text-[13px] text-ink-2">

@@ -80,6 +80,8 @@ import {
   type ViewControls,
 } from './report';
 import type { RelayAuditInput, RelayStore, RelayWriteOp } from './store';
+import { relType } from '@/lib/curriculum/compat';
+import { nodeAliasesFor } from '@/lib/curriculum/compat';
 
 void RELAY_PLAN_FORMAT; // re-export anchor (validated inside validatePlanInput)
 
@@ -583,7 +585,7 @@ async function executeReadStep(
         const graph = await store.queryGraph({ lessonId: row.id, depth: 1 });
         const full: Record<string, unknown> = {
           ...row,
-          relations: graph.relations.map((r) => ({ from: r.fromLessonId, to: r.toLessonId, kind: r.relationType })),
+          relations: graph.relations.map((r) => ({ from: r.fromLessonId, to: r.toLessonId, kind: relType(r) })),
         };
         return { state: 'read', detail: `lesson ${row.id} (${row.blocks?.length ?? 0} blocks)`, data: boundData(full, step.max_chars) };
       }
@@ -765,6 +767,7 @@ class Materializer {
             id: `rel_${ulid().toLowerCase()}`,
             fromLessonId: from,
             toLessonId: to,
+            relation: edge.kind as LessonRelationType,
             relationType: edge.kind as LessonRelationType,
             batchId: this.roundBatchId,
             note: edge.note,
@@ -789,7 +792,7 @@ class Materializer {
         const row: CurriculumNodeRow = {
           id,
           parentId: step.parentId ?? null,
-          kind: step.kind,
+          ...nodeAliasesFor({ kind: step.kind, order: step.order }),
           title: step.title,
           track: step.track,
           order: step.order,

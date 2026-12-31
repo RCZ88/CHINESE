@@ -37,6 +37,7 @@ import {
 import type { Exercise } from './schema';
 import { db } from '../db/db';
 import { recordAudit } from '../audit/audit';
+import { updateLesson } from '@/lib/db/db';
 
 // ---------------------------------------------------------------------------
 // 1. Scaffolding model
@@ -151,7 +152,7 @@ export async function setLessonDifficulty(
   const from = effectiveDifficulty(row);
   const fromSource = row.difficultySource === 'user' ? 'user' : 'ai';
   if (from === next && fromSource === source) return true; // idempotent — no audit spam
-  await db.lessons.update(lessonId, {
+  await updateLesson(lessonId, {
     difficulty: next,
     difficultySource: source,
     updatedAt: Date.now(),

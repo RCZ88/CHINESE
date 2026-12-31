@@ -15,6 +15,7 @@
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { cn } from '@/lib/utils';
 import { Rating, type Grade } from 'ts-fsrs';
 import { HanziChrome } from '@/components/ui/HanziChrome';
 import { dueByTrack, dueCards, dueCount, rateCard } from '@/lib/fsrs/fsrs';
@@ -48,6 +49,38 @@ import {
 
 type Phase = 'intro' | 'card' | 'summary';
 
+/** What the fixed bottom dock must render (UI/UX audit §4 HIGH — no dead end). */
+export type ReviewDockAction = 'submit' | 'rate' | 'recovery';
+
+/**
+ * V5.8 blind-front gate (§1.5): FSRS metadata (the ExplainStrip — stability,
+ * state, due reason, track) and any reveal-only content render ONLY after the
+ * learner revealed the answer. Pure helper so the gate is unit-testable.
+ */
+export function revealsMetadata(submitted: boolean): boolean {
+  return submitted;
+}
+
+/** Self-assessed kinds flip the front→back card via an explicit Reveal. */
+export function isSelfAssessed(kind: string): boolean {
+  return kind === 'meaning-recall' || kind === 'writing';
+}
+
+/**
+ * Dock gating for every review card state:
+ *  - 'error'    → recovery actions (Retry exercise / Skip this card)
+ *  - 'rate'     → FSRS RatingBar (only after an answer was submitted)
+ *  - 'submit'   → the answer draft row (Submit stays gated by canSubmit)
+ */
+export function reviewDockAction(
+  exStatus: 'loading' | 'error' | 'ready',
+  submitted: boolean,
+): ReviewDockAction {
+  if (exStatus === 'error') return 'recovery';
+  if (submitted) return 'rate';
+  return 'submit';
+}
+
 type ExState =
   | { status: 'loading' }
   | { status: 'error' }
@@ -79,7 +112,10 @@ const initialAnswer = (): Answer => ({
 
 export default function ReviewPage() {
   const router = useRouter();
-  const { settings } = useSettings();
+  const { settings, update } = useSettings();
+  // V5.8 — Front Pinyin (default OFF) + blind-front chrome
+  const frontPinyin = settings?.frontPinyin === true;
+  const setFrontPinyin = (on: boolean) => void update({ frontPinyin: on });
   const sessionLength = settings?.sessionLength ?? 18;
 
   const dueStats = useLiveQuery(async () => {
@@ -360,7 +396,7 @@ export default function ReviewPage() {
 
   if (phase === 'intro') {
     return (
-      <div className="h-full overflow-y-auto">
+      <div className="h-full overflow-y-auto" data-hanzi-selectable>
         {/* v5.5 bilingual page title lockup — 温故 / Spaced Repetition (FSRS).
             The intro is the workspace front door; once a session starts the
             progress header + rating dock own the screen (unchanged). */}
@@ -447,9 +483,31 @@ export default function ReviewPage() {
       <SessionHeader index={index + 1} total={queue.length} />
 
       {/* Scrollable card area — the dock below never scrolls away */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6">
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6" data-hanzi-selectable>
         <div className="mx-auto flex w-full max-w-[720px] flex-col gap-4 pb-2">
-          {/* Metadata bar */}
+          {/* Metadata bar + V5.8 blind-front controls */}
+          {ex.status === 'ready' && isSelfAssessed(ex.data.kind) && (
+            <span
+              className="inline-flex items-center gap-1.5 rounded-chip border border-jade/40 bg-jade-soft px-2 py-0.5 font-mono text-[10px] text-jade"
+              title="Zero spoilers: notes, definitions, examples and FSRS metadata stay hidden until you reveal"
+            >
+              ● Blind front — hidden until reveal
+            </span>
+          )}
+          {ex.status === 'ready' && isSelfAssessed(ex.data.kind) && (
+            <button
+              type="button"
+              onClick={() => setFrontPinyin(!frontPinyin)}
+              aria-pressed={frontPinyin}
+              title="Show pinyin on the card FRONT before reveal (spoiler: mild)"
+              className={cn(
+                'state-change rounded-chip border px-2 py-0.5 font-mono text-[10px]',
+                frontPinyin ? 'border-ochre/50 bg-ochre-soft text-ochre' : 'border-hairline text-ink-3 hover:border-strong hover:text-ink-2',
+              )}
+            >
+              Front Pinyin: {frontPinyin ? 'ON' : 'OFF'}
+            </button>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             {ex.status === 'ready' ? (
               <KindChip kind={ex.data.kind} />
@@ -484,7 +542,7 @@ export default function ReviewPage() {
           </div>
 
           {/* Focal review card */}
-          <article className="focal-frame rounded-card bg-surface p-2 sm:p-3">
+          <article className="glass-card focal-frame p-2 sm:p-3" data-tour="review-stage">
             <div className="flex flex-col gap-4 rounded-chip border border-hairline p-4 sm:p-6">
               {ex.status === 'loading' && (
                 <div className="flex flex-col gap-3" aria-label="Building exercise">
@@ -510,14 +568,14 @@ export default function ReviewPage() {
                 </div>
               )}
               {ex.status === 'ready' && (
-                <ExerciseBody data={ex.data} ans={ans} setAns={setAns} submit={() => void submit()} />
+                <ExerciseBody data={ex.data} ans={ans} setAns={setAns} submit={() => void submit()} frontPinyin={frontPinyin} />
               )}
               {ans.hint && ex.status === 'ready' && <HintPanel text={ex.data.hint} />}
             </div>
           </article>
 
           {/* Explainability strip */}
-          <ExplainStrip card={card} />
+          {revealsMetadata(ans.submitted) && <ExplainStrip card={card} />}
 
           <KeyHintsRow keys={kindHintKeys} className="px-1" />
         </div>
@@ -540,7 +598,7 @@ export default function ReviewPage() {
 
       {/* Fixed bottom dock — rating bar always fits the viewport (sticky
           bottom-0 keeps it pinned even if the outer pane scrolls) */}
-      <div className="sticky bottom-0 shrink-0 border-t border-hairline bg-surface px-4 py-3 sm:px-6">
+      <div className="glass-nav sticky bottom-0 shrink-0 border-t border-hairline px-4 py-3 sm:px-6">
         <div className="mx-auto w-full max-w-[720px]">
           {!ans.submitted ? (
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -567,11 +625,14 @@ function ExerciseBody({
   ans,
   setAns,
   submit,
+  frontPinyin = false,
 }: {
   data: ReviewExercise;
   ans: Answer;
   setAns: React.Dispatch<React.SetStateAction<Answer>>;
   submit: () => void;
+  /** V5.8 §1.5 — show pinyin on the card FRONT before reveal (default OFF) */
+  frontPinyin?: boolean;
 }) {
   switch (data.kind) {
     case 'recognition-mc':

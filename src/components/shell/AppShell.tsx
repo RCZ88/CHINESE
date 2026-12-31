@@ -26,6 +26,8 @@ import * as React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
+import { navDirection, sceneDirAttribute } from '@/lib/motion/scene';
+import { useSegThumb } from '@/components/ui/controls';
 import {
   BookOpenText,
   BookMarked,
@@ -49,18 +51,25 @@ import {
   Sparkles,
   Camera,
   Pause,
+  CircleHelp,
+  FileJson,
+  Pin,
+  type LucideIcon,
 } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useUi, useSyncStatus } from '@/lib/settings/store';
+import { useUi, useSettings, useSyncStatus } from '@/lib/settings/store';
 import { useChrome, type UiVariant } from '@/components/shell/ChromeProvider';
 import { HanziChrome } from '@/components/ui/HanziChrome';
-import { NAV_WINGS, wingRouteList } from '@/lib/nav/wings';
+import { NAV_WINGS, wingRouteList, normalizePinned, togglePinned, ROUTE_BY_ID, type WingRoute } from '@/lib/nav/wings';
 import { LivingWorldCanvas } from '@/components/motion/LivingWorldCanvas';
 import { DragonCeremony } from '@/components/motion/DragonCeremony';
 import { useTheme } from './ThemeProvider';
 import { CommandPalette } from './CommandPalette';
 import { useDueBadge } from './dueBadge';
 import { IngestOverlay } from './IngestOverlay';
+import { SelectionChrome, HanziVisualizer, SideDictDrawer } from '@/components/hanzi-chrome/SelectionChrome';
+import { TourOverlay } from '@/components/shell/TourOverlay';
+import { AiSpecModal } from '@/components/shell/AiSpecModal';
 import { db } from '@/lib/db/db';
 import { stageValidated } from '@/lib/aibridge/bridge';
 import type { AiTaskType } from '@/lib/aibridge/types';
@@ -129,8 +138,15 @@ const VIEW_TABS: { href: string; zh: string; en: string }[] = [
 /** Mobile bottom-bar shortcuts (verified members of NAV_WINGS). */
 const MOBILE_SHORTCUTS = ['/', '/review', '/reader', '/dictionary'];
 
-/** Routes that get the auto-collapse on <1440px. */
-const DENSE_ROUTES = ['/reader', '/review', '/notes', '/handwriting', '/handwriting/ocr', '/learn/', '/exams/run/'];
+/** Routes that get the auto-collapse on <1440px (dense flags on NAV_WINGS
+ * routes + the nested sub-page prefixes the tree can't express). */
+const DENSE_ROUTES = [
+  ...NAV_WINGS.flatMap((w) => w.routes.filter((r) => r.dense && r.path).map((r) => r.path as string)),
+  '/handwriting',
+  '/handwriting/ocr',
+  '/learn/',
+  '/exams/run/',
+];
 
 /** Most-specific prefix match — the active leaf (never two actives on
  *  nested paths like /handwriting vs /handwriting/ocr). */
@@ -159,19 +175,44 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     [openFor],
   );
 
+  // ---- delegated pointer tracker: --mx/--my for .glass-card rim light ------
+  // (one document-level listener powers every glass card's gold rim glow)
+  React.useEffect(() => {
+    const onMove = (e: MouseEvent) => {
+      const card = (e.target as Element | null)?.closest?.('.glass-card');
+      if (!(card instanceof HTMLElement)) return;
+      const rect = card.getBoundingClientRect();
+      card.style.setProperty('--mx', `${e.clientX - rect.left}px`);
+      card.style.setProperty('--my', `${e.clientY - rect.top}px`);
+    };
+    document.addEventListener('mousemove', onMove, { passive: true });
+    return () => document.removeEventListener('mousemove', onMove);
+  }, []);
+
+  // ---- one-time migration: a V5.8 build stored motionOn=false (its own
+  // toggle) — fold it into the canonical reducedMotion flag. -------------
+  const { settings: shellSettings, update: shellUpdate } = useSettings();
+  React.useEffect(() => {
+    if (shellSettings?.motionOn === false && shellSettings.reducedMotion !== true) {
+      void shellUpdate({ reducedMotion: true, motionOn: true });
+    }
+  }, [shellSettings?.motionOn, shellSettings?.reducedMotion, shellUpdate]);
+
   // MCP integration pump (expansion §1.1.C): push a privacy-scoped snapshot for
-  // the read tools, and drain MCP-staged changesets into the local queue.
+  // the read tools (incl. the compact lesson index that feeds the relay's
+  // query_lessons op), and drain MCP/Relay-staged changesets into the queue.
   React.useEffect(() => {
     let stopped = false;
     const pump = async () => {
       try {
-        const [items, dueCount, weak, mistakes, runs, notes] = await Promise.all([
+        const [items, dueCount, weak, mistakes, runs, notes, lessons] = await Promise.all([
           db.stagedChangesets.count(),
           db.reviewCards.toArray(),
           db.learnerItems.where('type').equals('word').and((i) => Object.values(i.dimensions).some((d) => d.state === 'learning')).limit(40).toArray(),
           db.attempts.orderBy('id').reverse().limit(8).toArray(),
           db.examRuns.toArray(),
           db.notes.orderBy('createdAt').reverse().limit(20).toArray(),
+          db.lessons.orderBy('updatedAt').reverse().limit(200).toArray(),
         ]);
         const dueByTrack: Record<string, number> = {};
         for (const c of dueCount) {
@@ -196,9 +237,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             priorExamFingerprints: runs.filter((r) => r.verificationHash).map((r) => r.verificationHash),
             effectiveness: {},
             notes: notes.map((n) => ({ title: n.title, tags: n.tags })),
+            // V5.8 relay READ source: compact lesson index (ids + titles only)
+            lessons: lessons.map((l) => ({ id: l.id, title: l.title, level: l.level, sectionId: l.sectionId, updatedAt: l.updatedAt })),
           }),
         });
-        // drain MCP-staged queue into the local staged-changeset table
+        // drain MCP/Relay staged queue into the local staged-changeset table
         const res = await fetch('/api/mcp/staged');
         const json = (await res.json()) as { items?: { task: string; artifact: unknown; stagedAt: number; stagedBy?: string; id?: string }[] };
         for (const item of json.items ?? []) {
@@ -267,11 +310,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <IngestOverlay />
       <DragonCeremony />
       <BridgeExchangeDrawer open={bridgeOpen} setOpen={setBridgeOpen} request={request} />
+      {/* V5.8 living chrome: selection visualizer + side dictionary + tour + AI spec */}
+      <SelectionChrome />
+      <HanziVisualizer />
+      <SideDictDrawer />
+      <TourOverlay />
+      <AiSpecModal />
     </BridgeCtx.Provider>
   );
 }
 
-/** Layout body shared by both nav modes (atlas ↔ sidebar). */
+/** Layout body shared by both nav modes (atlas ↔ sidebar). The <main> is
+ *  keyed by pathname so every route change remounts as a fresh "scene" and
+ *  enters with the handscroll grammar (forward unrolls / back rewinds /
+ *  lateral turns the page — see src/lib/motion/scene.ts + globals.css). */
 function AppShellBody({
   isMobile,
   showRail,
@@ -287,12 +339,25 @@ function AppShellBody({
   onOpenBridge: () => void;
   children: React.ReactNode;
 }) {
+  const pathname = usePathname();
+  const prevPathRef = React.useRef<string | null>(null);
+  const dir = sceneDirAttribute(
+    prevPathRef.current ? navDirection(prevPathRef.current, pathname) : 'lateral',
+  );
+  prevPathRef.current = pathname;
+
   return (
     <div className="app-shell-root relative z-[2] flex h-dvh w-full flex-col overflow-hidden bg-canvas md:flex-row">
       {showRail && <Rail collapsed={collapsed} onToggle={onToggleRail} onOpenBridge={onOpenBridge} />}
       <div className="relative z-[2] flex min-h-0 min-w-0 flex-1 flex-col">
         {!isMobile && <TopBar onOpenBridge={onOpenBridge} />}
-        <main className="relative z-[1] min-h-0 flex-1 overflow-y-auto">{children}</main>
+        <main
+          key={pathname}
+          data-dir={dir}
+          className="scene-enter relative z-[1] min-h-0 flex-1 overflow-y-auto"
+        >
+          {children}
+        </main>
       </div>
     </div>
   );
@@ -418,12 +483,15 @@ function RailItem({
     <Link
       href={item.href}
       title={collapsed ? item.label : undefined}
+      aria-current={active ? 'page' : undefined}
       className={cn(
-        'relative flex items-center gap-2.5 rounded-card px-2 py-1.5 text-[13px] font-medium state-change',
+        'rail-item relative flex items-center gap-2.5 rounded-card px-2 py-1.5 text-[13px] font-medium state-change hover:translate-x-px',
         collapsed && 'justify-center px-0',
-        active ? 'sheet-tactile bg-surface text-ink border border-hairline' : 'text-ink-2 hover:bg-surface/70 hover:text-ink',
+        active && 'rail-active sheet-tactile bg-surface text-ink border border-hairline',
+        !active && 'text-ink-2 hover:bg-surface/70 hover:text-ink',
       )}
     >
+      {active ? <span className="nav-ink" aria-hidden /> : null}
       {/* sanctuary skin: living HanziChrome lockup (micro-pinyin · hanzi · english);
          classic skin: the original icon + label — the traditional UI, untouched */}
       {sanctuary && item.zh ? (
@@ -450,7 +518,6 @@ function RailItem({
           {dueBadge}
         </span>
       )}
-      {active && !collapsed && !sanctuary && <span className="ml-auto h-1.5 w-1.5 rounded-chip bg-cinnabar" aria-label="active" />}
     </Link>
   );
 }
@@ -508,25 +575,80 @@ const VARIANT_CONTROL: { id: UiVariant; label: string; title: string }[] = [
   { id: 'v3', label: 'V3', title: 'V3 Living Sanctuary 千里书院 — living wings + 60fps living world' },
 ];
 
+function VariantControl() {
+  const { variant, setVariant } = useChrome();
+  const activeIndex = VARIANT_CONTROL.findIndex((v) => v.id === variant);
+  const { containerRef, thumb } = useSegThumb(activeIndex);
+  return (
+    <div
+      ref={containerRef}
+      className="relative hidden items-center overflow-hidden rounded-card border border-hairline md:flex"
+      role="group"
+      aria-label="Design variant"
+    >
+      {thumb ? (
+        <span
+          className="seg-thumb seg-thumb-gold"
+          style={{ transform: `translateX(${thumb.x}px)`, width: thumb.w }}
+          aria-hidden
+        />
+      ) : null}
+      {VARIANT_CONTROL.map((v) => {
+        const active = variant === v.id;
+        return (
+          <button
+            key={v.id}
+            data-seg-btn
+            type="button"
+            onClick={() => setVariant(v.id)}
+            title={v.title}
+            aria-pressed={active}
+            className={cn(
+              'state-change relative z-[1] flex h-8 items-center px-2.5 font-mono text-[11px]',
+              active ? 'font-semibold' : 'text-ink-3 hover:text-ink-2',
+            )}
+            style={active ? { color: 'var(--accent-gold)' } : undefined}
+          >
+            {v.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function TopBar({ onOpenBridge }: { onOpenBridge: () => void }) {
   const { setCommandPalette } = useUi();
   const { theme, setTheme } = useTheme();
   const { label } = useSyncStatus();
-  const { uiSkin, variant, navMode, setNavMode, setVariant, pinyinMode, setPinyinMode, reducedMotion, setReducedMotion } = useChrome();
+  const { uiSkin, navMode, setNavMode, pinyinMode, setPinyinMode, reducedMotion, setReducedMotion } = useChrome();
+  const setTourOpen = useUi((s) => s.setTourOpen);
+  const setAiSpec = useUi((s) => s.setAiSpec);
+  const { settings, update } = useSettings();
   const pathname = usePathname();
   const sanctuary = uiSkin === 'sanctuary';
+
+  const pinned = normalizePinned(settings?.pinnedRoutes);
+  const onTogglePin = React.useCallback(
+    (id: string) => {
+      void update({ pinnedRoutes: togglePinned(pinned, id) });
+    },
+    [pinned, update],
+  );
 
   const tabActive = (href: string) =>
     href === '/atlas' ? pathname === '/atlas' : activeHrefFor(pathname, VIEW_TABS.map((t) => t.href)) === href;
 
   return (
-    <header className="flex h-[52px] shrink-0 items-center gap-2 border-b border-hairline bg-surface px-4">
+    <header className="flex shrink-0 flex-col border-b border-hairline bg-surface">
+      <div className="flex h-[52px] items-center gap-2 px-4">
       <button
         onClick={() => setCommandPalette(true)}
+        data-tour="cmdk-launcher"
         className="flex h-8 w-full max-w-md items-center gap-2 rounded-card border border-hairline bg-subtle px-3 text-left text-[13px] text-ink-3 hover:border-strong hover:text-ink-2"
       >
         <Search size={14} />
-        <span className="flex-1 truncate">Search hanzi, words, pinyin, grammar, notes…</span>
+        <span className="flex-1 truncate">Search pages, hanzi, words, pinyin, grammar, notes…</span>
         <span className="keycap hidden sm:inline-flex">
           <Command size={10} className="mr-0.5" />K
         </span>
@@ -546,7 +668,7 @@ function TopBar({ onOpenBridge }: { onOpenBridge: () => void }) {
                   : 'border-transparent text-ink-2 hover:bg-subtle hover:text-ink',
               )}
             >
-              <HanziChrome hanzi={t.zh} en={t.en} size={13} center />
+              <HanziChrome hanzi={t.zh} en={t.en} size={13} center compact />
             </Link>
           ))}
         </nav>
@@ -558,32 +680,9 @@ function TopBar({ onOpenBridge }: { onOpenBridge: () => void }) {
           {label}
         </span>
 
-        {/* V5 — compact variant segmented control (素学 / 庭园行图 / 千里书院) */}
-        <div
-          className="hidden items-center overflow-hidden rounded-card border border-hairline md:flex"
-          role="group"
-          aria-label="Design variant"
-        >
-          {VARIANT_CONTROL.map((v) => {
-            const active = variant === v.id;
-            return (
-              <button
-                key={v.id}
-                type="button"
-                onClick={() => setVariant(v.id)}
-                title={v.title}
-                aria-pressed={active}
-                className={cn(
-                  'state-change flex h-8 items-center px-2.5 font-mono text-[11px]',
-                  active ? 'font-semibold' : 'text-ink-3 hover:text-ink-2',
-                )}
-                style={active ? { background: 'var(--accent-gold-soft)', color: 'var(--accent-gold)' } : undefined}
-              >
-                {v.label}
-              </button>
-            );
-          })}
-        </div>
+        {/* V5 — compact variant segmented control (素学 / 庭园行图 / 千里书院),
+            one gold ink thumb gliding between the three */}
+        <VariantControl />
 
         {/* V5 — Reduced Motion pill (动静): pauses every ambient animation */}
         <button
@@ -642,9 +741,94 @@ function TopBar({ onOpenBridge }: { onOpenBridge: () => void }) {
           <span className="hidden sm:inline">+ AI Copilot</span>
         </button>
 
+        {/* V5.8 — replayable spotlight tour */}
+        <button
+          onClick={() => setTourOpen(true)}
+          data-tour="tour-btn"
+          title="Replayable guided walkthrough of every major feature"
+          className="state-change hidden h-8 items-center gap-1.5 rounded-card border border-ochre/50 bg-ochre-soft px-2.5 text-[11px] font-medium text-ochre hover:brightness-105 md:flex"
+        >
+          <CircleHelp size={13} /> Tour 导览
+        </button>
+
+        {/* V5.8 — Copy AI Spec (routes + hanzi.plan.v1 relay payloads) */}
+        <button
+          onClick={() => setAiSpec(true)}
+          data-tour="ai-spec-btn"
+          title="Copy the AI Spec & Relay manifest (routes + hanzi.plan.v1 payloads)"
+          className="state-change hidden h-8 items-center gap-1.5 rounded-card border border-indigo/50 bg-indigo-soft px-2.5 text-[11px] font-medium text-indigo hover:brightness-105 md:flex"
+        >
+          <FileJson size={13} /> AI Spec
+        </button>
+
         <ThemeToggle theme={theme} setTheme={setTheme} />
       </div>
+      </div>
+
+      {/* V5.8 — Pinned Shortcuts: explicit, user-editable, curated on the Atlas */}
+      <PinnedShortcutsBar pinned={pinned} onTogglePin={onTogglePin} />
     </header>
+  );
+}
+
+function PinnedShortcutsBar({ pinned, onTogglePin }: { pinned: string[]; onTogglePin: (id: string) => void }) {
+  if (pinned.length === 0) {
+    return (
+      <div className="flex items-center gap-2 border-t border-hairline px-4 pb-1.5 pt-1 text-[11px] text-ink-3" data-tour="pinned-bar" data-pinned-bar="empty">
+        <Pin size={11} className="shrink-0" />
+        <span className="seal-label text-ink-3">Pinned Shortcuts:</span>
+        <span className="opacity-75">none yet — open the Atlas 书院行图 and press Pin on any wing route</span>
+      </div>
+    );
+  }
+  return (
+    <div
+      className="flex flex-wrap items-center gap-1.5 border-t border-hairline px-4 pb-1.5 pt-1"
+      data-tour="pinned-bar"
+      data-pinned-bar="filled"
+      aria-label="Pinned shortcuts"
+    >
+      <Pin size={11} className="shrink-0 text-ink-3" />
+      <span className="seal-label text-ink-3">Pinned Shortcuts:</span>
+      {pinned.map((id) => {
+        const route = ROUTE_BY_ID.get(id);
+        if (!route) return null;
+        return <PinnedChip key={id} route={route} onUnpin={() => onTogglePin(id)} />;
+      })}
+    </div>
+  );
+}
+
+function PinnedChip({ route, onUnpin }: { route: WingRoute; onUnpin: () => void }) {
+  const pathname = usePathname();
+  const active = route.href === '/' ? pathname === '/' : pathname.startsWith(route.href);
+  const Icon: LucideIcon = route.icon;
+  return (
+    <span
+      className={cn(
+        'state-change inline-flex items-center gap-1.5 rounded-chip border px-2 py-0.5 text-[11px]',
+        active ? 'border-ochre/60 bg-ochre-soft text-ochre' : 'border-hairline bg-subtle/60 text-ink-2 hover:border-strong hover:text-ink',
+      )}
+    >
+      <Link href={route.href} className="flex items-center gap-1.5" title={`${route.label} (${route.zh})`}>
+        <Icon size={11} />
+        <span className="font-hanzi text-[12px] font-semibold">{route.zh}</span>
+        <span className="hidden opacity-70 sm:inline">{route.label}</span>
+      </Link>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          onUnpin();
+        }}
+        title={`Unpin ${route.label} from the top bar`}
+        aria-label={`Unpin ${route.label}`}
+        className="rounded-chip px-0.5 text-ink-3 hover:bg-subtle hover:text-cinnabar"
+      >
+        <X size={10} />
+      </button>
+    </span>
   );
 }
 

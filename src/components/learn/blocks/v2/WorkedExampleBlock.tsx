@@ -6,6 +6,7 @@ import { SectionLabel } from '@/components/ui/controls';
 import { CheckCircle2 } from 'lucide-react';
 import type { z } from 'zod';
 import type { workedExampleBlockSchema } from '@/lib/lessons/v2/schema';
+import { PinyinRuby } from '../../PinyinRuby';
 
 type WorkedBlock = z.infer<typeof workedExampleBlockSchema>;
 
@@ -45,7 +46,7 @@ export function WorkedExampleBlock({ block }: { block: WorkedBlock }) {
         <CheckCircle2 size={15} className="mt-0.5 shrink-0 text-jade" aria-hidden />
         <div className="min-w-0">
           <p className="micro-label text-jade">result</p>
-          <p className="mt-0.5 font-hanzi text-[16px] leading-[1.7] text-ink">{block.result}</p>
+          <PinyinRuby as="p" text={block.result} className="mt-0.5 font-hanzi text-[16px] leading-[1.7] text-ink" />
         </div>
       </div>
     </div>

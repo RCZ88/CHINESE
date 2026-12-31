@@ -6,6 +6,10 @@
  *
  *   1. PRIMARY   — hanzi_lookup WASM (Web Worker, vendored unmodified build,
  *                  LGPL-3.0 / Arphic data) — real online handwriting engine.
+ *                  V5.7: strokes are DECIMATED to the sparse corner-point form
+ *                  the engine expects (hw-input.decimateForRecognizer) before
+ *                  the lookup — dense pointer streams made the engine return
+ *                  [] for every real draw (measured: 0% → 92–97% top-1).
  *   2. FALLBACK  — the geometric template matcher v2 (Make-Me-A-Hanzi
  *                  medians) — kept verbatim, demoted to fallback, used when
  *                  the WASM module is unavailable/still loading/failed, or

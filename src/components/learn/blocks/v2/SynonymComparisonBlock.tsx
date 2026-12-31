@@ -33,7 +33,7 @@ export function SynonymComparisonBlock({ block }: { block: ComparisonBlock }) {
         {block.words.map((w, i) => (
           <div
             key={i}
-            className="sheet-tactile rounded-card border border-hairline bg-surface p-3.5"
+            className="glass-card p-3.5"
           >
             <div className="flex items-start gap-2">
               <div className="min-w-0 flex-1">

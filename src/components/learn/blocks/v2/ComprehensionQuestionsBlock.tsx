@@ -71,7 +71,7 @@ export function ComprehensionQuestionsBlock({
           const picked = selected[i];
           const isAnswer = isDone && picked === q.answerIndex;
           return (
-            <li key={i} className="rounded-card border border-hairline bg-surface px-3 py-2.5">
+            <li key={i} className="glass-card px-3 py-2.5">
               <div className="flex items-start gap-2">
                 <span className="mt-0.5 shrink-0 font-mono text-[11px] text-ink-3">{i + 1}</span>
                 <p className="min-w-0 flex-1 text-[14px] font-medium leading-relaxed text-ink">{q.prompt}</p>

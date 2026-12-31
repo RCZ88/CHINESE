@@ -39,7 +39,7 @@ export function FlowDiagramBlock({ block }: { block: FlowBlock }) {
                 </span>
                 <div className="min-w-0 flex-1">
                   <div
-                    className="sheet-tactile rounded-card border border-hairline bg-surface px-3 py-2"
+                    className="glass-card px-3 py-2"
                     id={`${block.id}-node-${node.id}`}
                   >
                     <p className="font-hanzi text-[16px] font-medium leading-[1.6] text-ink">{node.label}</p>

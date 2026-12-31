@@ -8,6 +8,7 @@ import { SpeakerButton } from '@/components/ui/SpeakerButton';
 import { ScrollText } from 'lucide-react';
 import type { z } from 'zod';
 import type { passageBlockSchema } from '@/lib/lessons/v2/schema';
+import { PinyinRuby } from '../../PinyinRuby';
 
 type PassageBlock = z.infer<typeof passageBlockSchema>;
 
@@ -25,7 +26,7 @@ export function PassageBlock({ block }: { block: PassageBlock }) {
             <div className="flex items-start gap-2">
               <SpeakerButton text={p.zh} label={`Play paragraph ${i + 1}`} />
               <div className="min-w-0 flex-1">
-                <p className="zh-example text-ink">{p.zh}</p>
+                <PinyinRuby as="p" text={p.zh} className="zh-example text-ink" />
                 {p.en ? <p className="mt-1 text-[13px] leading-relaxed text-ink-2">{p.en}</p> : null}
               </div>
             </div>

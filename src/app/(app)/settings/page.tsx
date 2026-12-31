@@ -9,22 +9,25 @@
  * panels.
  */
 import * as React from 'react';
-import { Palette, GraduationCap, Cpu, Mic, Database, Scale, Activity } from 'lucide-react';
+import { Palette, GraduationCap, Cpu, Mic, Database, Scale, Activity, Sparkles,
+} from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { HanziChrome } from '@/components/ui/HanziChrome';
 import { AppearanceTab } from '@/components/settings/AppearanceTab';
 import { StudyTab } from '@/components/settings/StudyTab';
+import TutorPrefsTab from '@/components/settings/TutorPrefsTab';
 import { AiProvidersTab } from '@/components/settings/AiProvidersTab';
 import { SpeechOcrTab } from '@/components/settings/SpeechOcrTab';
 import { DataBackupTab } from '@/components/settings/DataBackupTab';
 import { LicensesTab } from '@/components/settings/LicensesTab';
 import { DiagnosticsTab } from '@/components/settings/DiagnosticsTab';
 
-type TabId = 'appearance' | 'study' | 'providers' | 'speech' | 'data' | 'licenses' | 'diagnostics';
+type TabId = 'appearance' | 'study' | 'providers' | 'speech' | 'data' | 'licenses' | 'diagnostics' | 'tutor';
 
 const TABS: { id: TabId; label: string; icon: React.ComponentType<{ size?: number | string; className?: string }> }[] = [
   { id: 'appearance', label: 'Appearance 工坊', icon: Palette },
   { id: 'study', label: 'Study', icon: GraduationCap },
+  { id: 'tutor', label: 'AI Tutor', icon: Sparkles },
   { id: 'providers', label: 'AI Providers', icon: Cpu },
   { id: 'speech', label: 'Speech & OCR', icon: Mic },
   { id: 'data', label: 'Data & Backup', icon: Database },
@@ -95,6 +98,7 @@ export default function SettingsPage() {
         <div className="min-w-0">
           {tab === 'appearance' ? <AppearanceTab /> : null}
           {tab === 'study' ? <StudyTab /> : null}
+          {tab === 'tutor' ? <TutorPrefsTab /> : null}
           {tab === 'providers' ? <AiProvidersTab /> : null}
           {tab === 'speech' ? <SpeechOcrTab /> : null}
           {tab === 'data' ? <DataBackupTab /> : null}

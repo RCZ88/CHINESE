@@ -53,7 +53,7 @@ export function Toast({
   return (
     <div
       role="status"
-      className="fixed bottom-4 right-4 z-50 max-w-xs rounded-card border border-jade/40 bg-surface p-3 text-xs text-ink drawer-enter"
+      className="toast-rise drawer-enter fixed bottom-4 right-4 z-50 max-w-xs rounded-card border border-jade/40 bg-surface p-3 text-xs text-ink"
     >
       <div className="flex items-start gap-2">
         <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-jade" aria-hidden />

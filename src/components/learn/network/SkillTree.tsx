@@ -6,14 +6,15 @@
  * Duolingo-style top→bottom progression: chapters (Track/Chapter zones) as
  * milestone sections, lessons as sequential stepping stones in topological
  * row order, FORKS rendered side-by-side where branch/parallel edges exist
- * (with an "elective" tag on branch targets). Completed stones are jade with
- * a check, the current stone carries a cinnabar ring + "current" label,
- * upcoming stones stay stone-quiet. Rows connect through a deterministic
- * bus-connector (vertical spine + horizontal fork rail). Click a stone → the
- * docked LessonInspector lifecycle surface.
+ * (with an "elective" tag on branch targets). V5.7: stones render the SAME
+ * archetype medallion grammar as the network view (focal glyph, mastery
+ * ring, seal tick, current halo) — one design language, no empty circles.
+ * Rows connect through a deterministic bus-connector (vertical spine +
+ * horizontal fork rail). Click a stone → the docked LessonInspector
+ * lifecycle surface.
  */
 import * as React from 'react';
-import { Check, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import type {
   CurriculumChapterRow,
   CurriculumNodeRow,
@@ -23,9 +24,12 @@ import type {
 } from '@/lib/domain/types';
 import { Button } from '@/components/ui/button';
 import { EmptyStateCard } from '@/components/ui/StateCards';
+import { ArchetypeShape } from './NetworkGraph';
 import {
+  archetypeForLesson,
   computeNodeStatuses,
   difficultyPill,
+  focalGlyphFor,
   lessonNodeStatus,
   lessonZoneOf,
   topoLayers,
@@ -201,9 +205,17 @@ export function SkillTree({
 }
 
 // ---------------------------------------------------------------------------
-// one stepping stone
+// one stepping stone — V5.7 medallion redesign
 // ---------------------------------------------------------------------------
 
+/**
+ * SkillStone renders the SAME archetype medallion grammar as the network view
+ * (NetworkGraph.MeridianNeuron): focal glyph inside the archetype shape
+ * (grammar double-ring · vocab square · reading scroll · speaking circle ·
+ * tutor diamond · checkpoint octagon), a radial mastery progress ring, the
+ * cinnabar seal tick when completed, and a halo when it is the current stone.
+ * NO stone is ever an empty circle — every lesson carries its identity.
+ */
 function SkillStone({
   lesson,
   status,
@@ -219,16 +231,19 @@ function SkillStone({
   isElective: boolean;
   onOpenLesson: (lessonId: string, anchor: { x: number; y: number }) => void;
 }) {
-  const base =
-    'relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full border transition-colors';
-  const cls =
+  const archetype = archetypeForLesson(lesson);
+  const glyph = focalGlyphFor(lesson);
+  const ringColor =
     status === 'completed'
-      ? 'border-jade bg-jade text-white'
+      ? 'var(--jade)'
       : isCurrent
-        ? 'border-cinnabar bg-surface text-ink'
+        ? 'var(--cinnabar)'
         : status === 'in-progress'
-          ? 'border-ochre bg-surface text-ochre'
-          : 'border-strong bg-surface text-ink-3';
+          ? 'var(--ochre)'
+          : 'var(--indigo)';
+  const R = 30;
+  const C = 2 * Math.PI * R;
+  const done = status === 'completed';
 
   return (
     <div className="flex w-28 flex-col items-center gap-1.5 sm:w-36">
@@ -236,17 +251,63 @@ function SkillStone({
         type="button"
         onClick={(e) => onOpenLesson(lesson.id, { x: e.clientX, y: e.clientY })}
         aria-label={`${lesson.title} — ${status === 'not-started' ? 'not started' : status === 'in-progress' ? `${Math.round(percent)}% complete` : 'completed'}${isCurrent ? ', current' : ''}${isElective ? ', elective' : ''}. Activate for actions.`}
-        className={`${base} ${cls} ${isCurrent ? 'ring-2 ring-cinnabar ring-offset-2 ring-offset-canvas' : ''}`}
+        title={lesson.title}
+        className="stone-medal group relative rounded-full transition-transform duration-200 hover:scale-[1.06] focus-visible:scale-[1.06] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+        style={{ outlineColor: 'var(--cinnabar)' }}
       >
-        {status === 'completed' ? (
-          <Check size={20} strokeWidth={2.5} aria-hidden />
-        ) : status === 'in-progress' ? (
-          <span className="font-mono text-[11px] font-semibold">{Math.round(percent)}</span>
-        ) : null}
+        <svg width="66" height="66" viewBox="-34 -34 68 68" aria-hidden className="block">
+          {/* current-stone halo — the same breathing ring as recommended nodes */}
+          {isCurrent ? (
+            <circle className="halo-pulse" r={R + 4} fill="none" stroke="var(--cinnabar)" strokeWidth={1.4} />
+          ) : null}
+          {/* generous hit area */}
+          <circle r={33} fill="transparent" />
+          {/* track */}
+          <circle r={R} fill="none" stroke="var(--hairline)" strokeWidth={2.4} opacity={0.6} />
+          {/* radial mastery progress ring */}
+          {percent > 0 && !done ? (
+            <circle
+              r={R}
+              fill="none"
+              stroke={ringColor}
+              strokeWidth={3}
+              strokeDasharray={C}
+              strokeDashoffset={C * (1 - percent / 100)}
+              transform="rotate(-90)"
+              strokeLinecap="round"
+            />
+          ) : null}
+          {/* archetype medallion — scales up gently on hover (CSS .stone-medal) */}
+          <g className="stone-medal-core" style={{ transition: 'transform 0.22s cubic-bezier(0.22,1,0.36,1)' }}>
+            <ArchetypeShape
+              archetype={archetype}
+              stroke={ringColor}
+              tint="var(--subtle)"
+              wordCount={archetype === 'vocab' ? lesson.targetVocab.length : undefined}
+            />
+            <text y={3} textAnchor="middle" fontSize={17} fontWeight={700} style={{ fill: 'var(--ink)' }}>
+              {glyph}
+            </text>
+          </g>
+          {/* completed — the cinnabar seal tick */}
+          {done ? (
+            <g transform="translate(25,-25)">
+              <rect x={-7.5} y={-7.5} width={15} height={15} rx={2.5} style={{ fill: 'var(--cinnabar)' }} />
+              <path
+                d="M -3.5 0.5 L -1 3 L 4 -2.5"
+                fill="none"
+                stroke="var(--surface)"
+                strokeWidth={1.7}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </g>
+          ) : null}
+        </svg>
       </button>
       <div className="w-full text-center">
         <div className="truncate text-[11px] leading-tight text-ink" title={lesson.title}>
-          {truncateLabel(lesson.title, 22)}
+          {truncateLabel(lesson.title, 26)}
         </div>
         <div className="mt-0.5 flex flex-wrap items-center justify-center gap-1">
           <span className="seal-label text-ink-3">{difficultyPill(lesson)}</span>

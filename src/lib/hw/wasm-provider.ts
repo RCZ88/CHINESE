@@ -24,7 +24,7 @@
  */
 
 import type { HwCandidate } from '@/lib/hw-recognizer';
-import { toRecognitionSpace, type RawPoint } from '@/lib/hw/hw-input';
+import { decimateForRecognizer, toRecognitionSpace, type RawPoint } from '@/lib/hw/hw-input';
 
 export const WORKER_PATH = '/workers/hanzi-recognizer.worker.js';
 export const WASM_PROVIDER_ID = 'wasm-hanzi-lookup' as const;
@@ -197,6 +197,14 @@ export class HanziLookupWasmProvider {
   }
 
   /** Recognize already-conditioned strokes (canvas space).
+   *
+   * V5.7 root-cause fix: the strokes are DECIMATED first (Douglas-Peucker at
+   * 5.5% of the character box, see hw-input.decimateForRecognizer). The engine
+   * returns ZERO candidates for dense pointer streams — which is what a real
+   * draw produces (hundreds of points per stroke) — so before this fix every
+   * real mouse/pen draw silently fell back to the weak geometric matcher.
+   * Measured on 38 common chars (scripts/hw-realistic-probe.mjs): dense+
+   * jittered input goes 0% top-1 → 92–97% top-1 / 100% top-5 after decimation.
    * `strokeCountOf` resolves the local mmah stroke count for each candidate
    * character (the wasm result carries no stroke counts). */
   async recognize(
@@ -205,7 +213,7 @@ export class HanziLookupWasmProvider {
     strokeCountOf: (char: string) => number | undefined = () => undefined,
   ): Promise<HwCandidate[]> {
     if (!this.isReady() || !this.worker) throw new Error('wasm provider not ready');
-    const { strokes: scaled } = toRecognitionSpace(strokes);
+    const { strokes: scaled } = toRecognitionSpace(decimateForRecognizer(strokes));
     if (!scaled.length) return [];
     const seq = ++this.seq;
     const result = new Promise<{ hanzi: string; score: number }[]>((resolve, reject) => {

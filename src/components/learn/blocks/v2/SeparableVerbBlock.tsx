@@ -46,7 +46,7 @@ export function SeparableVerbBlock({ block }: { block: SeparableBlock }) {
       <SectionLabel>patterns</SectionLabel>
       <ul className="space-y-2">
         {block.patterns.map((p, i) => (
-          <li key={i} className="rounded-card border border-hairline bg-surface px-3 py-2.5">
+          <li key={i} className="glass-card px-3 py-2.5">
             <p className="font-mono text-[13px] font-medium text-ink">{p.pattern}</p>
             <div className="mt-1.5 space-y-1.5">
               <div className="flex items-start gap-2 rounded-chip border border-jade/25 bg-jade-soft px-2.5 py-1.5">

@@ -21,6 +21,8 @@ import type { LessonSectionV2, V2Block } from '@/lib/lessons/v2/schema';
 import type { StoredResult, ExerciseResultHandler } from '../blocks/ExerciseRunner';
 import { renderV2Block, type V2BlockContext } from '../blocks/v2/dispatch';
 import { V2BlockShell } from '../blocks/v2/shell';
+import { PinyinSectionToggle } from '../PinyinRuby';
+import { usePinyinPrefs } from '@/lib/pinyin/prefs';
 
 export type SectionRendererProps = {
   /** the lesson's section tree (nested ≤ 3 levels) */
@@ -69,56 +71,72 @@ function SectionRendererInner({
         const hasHeader = Boolean(section.title || section.summary);
         const Heading = (depth === 0 ? 'h2' : depth === 1 ? 'h3' : 'h4') as 'h2' | 'h3' | 'h4';
         return (
-          <section
-            key={section.id}
-            id={`section-${section.id}`}
-            aria-labelledby={section.title ? `section-${section.id}-title` : undefined}
-            className={cn(
-              'space-y-4',
-              // nested sections indent along a hairline rail
-              depth === 1 && 'ml-3 border-l-2 border-hairline pl-4',
-              depth >= 2 && 'ml-3 border-l-2 border-hairline pl-4 sm:ml-4',
-            )}
-          >
-            {hasHeader ? (
-              <header className="space-y-1.5">
-                {section.title ? (
-                  <Heading id={`section-${section.id}-title`} className="micro-label text-ink-2">
-                    {section.title}
-                  </Heading>
-                ) : null}
-                <div className="divider-classical max-w-[240px]" aria-hidden />
-                {section.summary ? (
-                  <p className="text-[13px] leading-relaxed text-ink-2">{section.summary}</p>
-                ) : null}
-              </header>
-            ) : null}
+          <SectionPinyinGate key={section.id} sectionId={section.id}>
+            <section
+              id={`section-${section.id}`}
+              aria-labelledby={section.title ? `section-${section.id}-title` : undefined}
+              className={cn(
+                'space-y-4',
+                // nested sections indent along a hairline rail
+                depth === 1 && 'ml-3 border-l-2 border-hairline pl-4',
+                depth >= 2 && 'ml-3 border-l-2 border-hairline pl-4 sm:ml-4',
+              )}
+            >
+              {hasHeader ? (
+                <header className="space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    {section.title ? (
+                      <Heading id={`section-${section.id}-title`} className="micro-label text-ink-2">
+                        {section.title}
+                      </Heading>
+                    ) : null}
+                    {/* V5.8 §1.2 — independent per-section Pinyin toggle */}
+                    <PinyinSectionToggle sectionId={section.id} />
+                  </div>
+                  <div className="divider-classical max-w-[240px]" aria-hidden />
+                  {section.summary ? (
+                    <p className="text-[13px] leading-relaxed text-ink-2">{section.summary}</p>
+                  ) : null}
+                </header>
+              ) : null}
 
-            <div className="space-y-4">
-              {section.blocks.map((block) => {
-                const index = counter.i++;
-                return (
-                  <V2BlockShell key={block.id} kind={block.type} index={index} total={total}>
-                    {renderV2Block(block as V2Block, ctx)}
-                  </V2BlockShell>
-                );
-              })}
-            </div>
+              <div className="space-y-4">
+                {section.blocks.map((block) => {
+                  const index = counter.i++;
+                  return (
+                    <V2BlockShell key={block.id} kind={block.type} index={index} total={total}>
+                      {renderV2Block(block as V2Block, ctx)}
+                    </V2BlockShell>
+                  );
+                })}
+              </div>
 
-            {section.sections?.length ? (
-              <SectionRendererInner
-                sections={section.sections}
-                ctx={ctx}
-                counter={counter}
-                total={total}
-                depth={depth + 1}
-              />
-            ) : null}
-          </section>
+              {section.sections?.length ? (
+                <SectionRendererInner
+                  sections={section.sections}
+                  ctx={ctx}
+                  counter={counter}
+                  total={total}
+                  depth={depth + 1}
+                />
+              ) : null}
+            </section>
+          </SectionPinyinGate>
         );
       })}
     </>
   );
+}
+
+/**
+ * Per-section CSS gate: adds .section-pinyin-off when the section's
+ * effective pinyin visibility is OFF (independent of the master toggle —
+ * V5.8 §1.2). The class fades every descendant <ruby rt> to opacity 0
+ * with zero layout shift.
+ */
+function SectionPinyinGate({ sectionId, children }: { sectionId: string; children: React.ReactNode }) {
+  const off = usePinyinPrefs((s) => (s.sections[sectionId] ?? s.master) === false);
+  return <div className={cn(off && 'section-pinyin-off')}>{children}</div>;
 }
 
 export function SectionRenderer(props: SectionRendererProps) {

@@ -119,8 +119,8 @@ function makeAttempt(lessonId: string): AttemptRow {
   };
 }
 
-function rel(id: string, from: string, to: string, relationType: LessonRelationRow['relationType']): LessonRelationRow {
-  return { id, fromLessonId: from, toLessonId: to, relationType, createdAt: 1 };
+function rel(id: string, from: string, to: string, relationType: NonNullable<LessonRelationRow['relationType']>): LessonRelationRow {
+  return { id, fromLessonId: from, toLessonId: to, relation: relationType, relationType, createdAt: 1 };
 }
 
 beforeEach(async () => {

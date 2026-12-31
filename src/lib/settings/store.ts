@@ -27,7 +27,7 @@ export const useSettings = create<SettingsStore>((set) => ({
 }));
 
 // ---------------------------------------------------------------------------
-// UI store (sidebar collapse, mobile drawers, command palette)
+// UI store (sidebar collapse, mobile drawers, command palette, tour, AI spec)
 // ---------------------------------------------------------------------------
 type UiStore = {
   sidebarCollapsed: boolean;
@@ -37,6 +37,10 @@ type UiStore = {
   setCommandPalette: (v: boolean) => void;
   mobileDrawerOpen: boolean;
   setMobileDrawer: (v: boolean) => void;
+  tourOpen: boolean;
+  setTourOpen: (v: boolean) => void;
+  aiSpecOpen: boolean;
+  setAiSpec: (v: boolean) => void;
 };
 
 export const useUi = create<UiStore>((set) => ({
@@ -47,6 +51,10 @@ export const useUi = create<UiStore>((set) => ({
   setCommandPalette: (v) => set({ commandPaletteOpen: v }),
   mobileDrawerOpen: false,
   setMobileDrawer: (v) => set({ mobileDrawerOpen: v }),
+  tourOpen: false,
+  setTourOpen: (v) => set({ tourOpen: v }),
+  aiSpecOpen: false,
+  setAiSpec: (v) => set({ aiSpecOpen: v }),
 }));
 
 /** Sync-status state machine shown in the rail footer. */

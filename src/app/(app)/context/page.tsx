@@ -23,7 +23,7 @@ export default function ContextPage() {
   const [tab, setTab] = React.useState<TabId>('knowledge');
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+    <div className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8" data-hanzi-selectable>
       {/* Architectural header — v5.5 bilingual page title lockup, 语境库 /
           Context Management */}
       <header className="flex flex-col gap-2 border-b border-hairline pb-5">

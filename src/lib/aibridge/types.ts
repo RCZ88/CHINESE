@@ -30,7 +30,12 @@ export type AiTaskType =
   | 'hsk-assignment'
   | 'notes-organize'
   | 'note-lesson'
-  | 'autonomous-bundle';
+  | 'autonomous-bundle'
+  // V5.8 relay pass (hanzi.plan.v1 WRITE ops stage end-to-end) + planner
+  | 'tutor-plan'
+  | 'passage'
+  | 'lesson-link'
+  | 'ask-human';
 
 export type AiTransport = 'manual' | 'api' | 'mcp';
 
@@ -119,6 +124,8 @@ export type UndoOp =
         | 'lessonRelations'
         | 'curriculumNodes'
         | 'notes'
+        | 'passages'
+        | 'tutorPlans'
         | 'vocabGroups';
       id: string;
     }
@@ -156,3 +163,9 @@ export const STRUCTURE_FORMULA_TASKS = [
   'notes-organize',
   'note-lesson',
 ] as const satisfies readonly AiTaskType[];
+
+/**
+ * V5.8 relay pass — the hanzi.plan.v1 WRITE ops that stage end-to-end
+ * through the SAME queue MCP uses (plus the read-only ask-human stop).
+ */
+export const RELAY_TASKS = ['passage', 'lesson-link', 'ask-human'] as const;

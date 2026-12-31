@@ -189,7 +189,7 @@ export function GrammarInspector({
 
       {/* formula card */}
       {pattern && (
-        <div className="rounded-card border border-hairline bg-surface p-2.5">
+        <div className="glass-card p-2.5">
           <SectionLabel>Formula</SectionLabel>
           <p className="mt-1.5 font-hanzi text-[17px] leading-loose text-ink">{pattern.structure}</p>
           {pattern.nearMisses.length > 0 && (
@@ -293,7 +293,7 @@ export function GrammarInspector({
               <li key={l.lessonId}>
                 <Link
                   href={learnLessonHref(l.lessonId)}
-                  className="state-change flex items-center justify-between gap-2 rounded-card border border-hairline bg-surface px-2.5 py-2 text-[13px] text-ink hover:border-strong"
+                  className="state-change flex items-center justify-between gap-2 glass-card px-2.5 py-2 text-[13px] text-ink hover:border-strong"
                 >
                   <span className="flex min-w-0 items-center gap-2">
                     <BookOpen size={13} className="shrink-0 text-ink-3" aria-hidden />
@@ -323,7 +323,7 @@ export function GrammarInspector({
               <li key={`${p.otherLessonId}-${i}`}>
                 <Link
                   href={learnLessonHref(p.otherLessonId)}
-                  className="state-change flex items-center justify-between gap-2 rounded-card border border-hairline bg-surface px-2.5 py-2 text-[13px] text-ink hover:border-strong"
+                  className="state-change flex items-center justify-between gap-2 glass-card px-2.5 py-2 text-[13px] text-ink hover:border-strong"
                 >
                   <span className="min-w-0 truncate">{p.otherLessonTitle}</span>
                   <SealBadge tone="ochre">{relationLabel(p.relation)}</SealBadge>
@@ -377,7 +377,7 @@ export function GrammarInspector({
         ) : (
           <div className="mt-2 space-y-2">
             {data.workedExamples.map((ex, i) => (
-              <div key={`${ex.lessonId}-${i}`} className="rounded-card border border-hairline bg-surface p-2.5">
+              <div key={`${ex.lessonId}-${i}`} className="glass-card p-2.5">
                 <div className="flex items-start gap-2">
                   <div className="min-w-0 flex-1">
                     <p className="zh-example text-ink">{ex.hanzi}</p>

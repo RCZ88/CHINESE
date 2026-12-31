@@ -57,7 +57,7 @@ function StrokePlayer({ graphic }: { graphic: CharGraphic }) {
 
   return (
     <div className="flex flex-col items-start gap-2">
-      <div className="rounded-card border border-hairline bg-surface p-2">
+      <div className="glass-card p-2">
         <svg
           width={120}
           height={120}
@@ -200,7 +200,7 @@ export function CharSequenceDemoBlock({ block }: { block: SequenceBlock }) {
               <Link
                 href={speakingCharsHref(block.chars)}
                 title="Open these characters in the Sentence Studio — per-syllable pinyin, recording and pitch contour overlay"
-                className="state-change inline-flex items-center gap-1.5 rounded-card border border-hairline bg-surface px-2 py-1 text-[11px] text-ink-2 hover:border-strong"
+                className="state-change inline-flex items-center gap-1.5 glass-card px-2 py-1 text-[11px] text-ink-2 hover:border-strong"
               >
                 <AudioLines size={12} aria-hidden /> Practice these in the Speaking Studio
               </Link>

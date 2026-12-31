@@ -30,7 +30,7 @@ export function DrillSummary({
   const wrong = results.filter((r) => !r.correct);
 
   return (
-    <section aria-label="Drill summary" className="sheet flex flex-col gap-5 p-6">
+    <section aria-label="Drill summary" className="seal-press sheet flex flex-col gap-5 p-6">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <div>
           <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-ink-3">

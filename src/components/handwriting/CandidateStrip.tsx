@@ -13,6 +13,12 @@
  * Rank numerals: each tile carries an explicit mono rank (screen order = rank),
  * giving the keyboard focus index a visible anchor without touching the
  * uncertain dot.
+ *
+ * V5.7 layout stability: the empty state reserves the SAME min-height (84px =
+ * 76px plate + 8px row padding) the ranked row occupies, so the canvas below
+ * never jumps when the first candidates land mid-drawing (a mid-draw jump
+ * displaced the second and third stroke of every real draw — measured in the
+ * DOM audit; strokes 2/3 landed 40–60px high, mangling recognition).
  */
 import type { HwCandidate } from '@/lib/hw-recognizer';
 import { CharPlate } from '@/components/hwshared/CharSvg';
@@ -67,7 +73,10 @@ export function CandidateStrip({
         ) : null}
       </div>
       {candidates.length === 0 ? (
-        <div className="rounded-card border border-hairline bg-rail px-3 py-2 text-xs text-ink-3">
+        <div
+          className="flex min-h-[84px] items-center rounded-card border border-hairline bg-rail px-3 py-2 text-xs text-ink-3"
+          role="status"
+        >
           {building
             ? 'Ranking candidates…'
             : recognizerInitializing

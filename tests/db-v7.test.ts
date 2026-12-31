@@ -83,11 +83,11 @@ beforeEach(async () => {
   ]);
 });
 
-describe('db schema — upgrade creates every layer table (v7 + v8 + v9 + v10)', () => {
-  it('opens at version 10 (relay loop + hw scoring)', async () => {
+describe('db schema — upgrade creates every layer table (v7 + v8 + v9 + v10 + v11)', () => {
+  it('opens at version 11 (V5.9 restoration ladder)', async () => {
     await db.open();
     expect(db.isOpen()).toBe(true);
-    expect(db.verno).toBe(10);
+    expect(db.verno).toBe(11);
   });
 
   it('creates every new table and drops none of the v1..v8 tables', async () => {
@@ -100,8 +100,12 @@ describe('db schema — upgrade creates every layer table (v7 + v8 + v9 + v10)',
     // v10 (V5 relay loop + v5.5 handwriting scoring): 2 additive tables
     const NEW_V10_TABLES = ['aiRelaySessions', 'hwAttempts'];
     for (const t of NEW_V10_TABLES) expect(names).toContain(t);
+    // v8 (V5.8 lineage): the intelligent-learning-environment tables
+    const NEW_V8B_TABLES = ['knowledgeEdges', 'tutorPlans', 'completionSummaries', 'practiceSessions'];
+    for (const t of NEW_V8B_TABLES) expect(names).toContain(t);
     expect(names).toHaveLength(
-      PRE_V7_TABLES.length + NEW_V7_TABLES.length + NEW_V8_TABLES.length + NEW_V9_TABLES.length + NEW_V10_TABLES.length,
+      PRE_V7_TABLES.length + NEW_V7_TABLES.length + NEW_V8_TABLES.length + NEW_V9_TABLES.length +
+        NEW_V10_TABLES.length + NEW_V8B_TABLES.length,
     );
   });
 
@@ -113,8 +117,14 @@ describe('db schema — upgrade creates every layer table (v7 + v8 + v9 + v10)',
     expect(db.exclusionConfig.schema.primKey.keyPath).toBe('key');
 
     const idx = (t: (typeof db.tables)[number]) => t.schema.indexes.map((i) => i.name).sort();
-    expect(idx(db.curriculumNodes)).toEqual(['kind', 'order', 'parentId', 'track']);
-    expect(idx(db.lessonRelations)).toEqual(['[fromLessonId+toLessonId]', 'fromLessonId', 'relationType', 'toLessonId']);
+    // v11 union ladder: both lineage index sets coexist on one table
+    expect(idx(db.curriculumNodes)).toEqual([
+      '[nodeType+parentId]', 'kind', 'nodeType', 'number', 'order', 'parentId', 'track', 'updatedAt',
+    ]);
+    expect(idx(db.lessonRelations)).toEqual([
+      '[fromLessonId+relation]', '[fromLessonId+toLessonId]', '[toLessonId+relation]',
+      'fromLessonId', 'relation', 'relationType', 'toLessonId',
+    ]);
     expect(idx(db.aiChatSessions)).toEqual(['createdAt', 'lastSyncedAt', 'providerLabel']);
     expect(idx(db.exclusionConfig)).toEqual([]);
     // v10: relay sessions + handwriting attempts
@@ -122,19 +132,24 @@ describe('db schema — upgrade creates every layer table (v7 + v8 + v9 + v10)',
     expect(db.hwAttempts.schema.primKey.keyPath).toBe('id');
     expect(idx(db.aiRelaySessions)).toEqual(['status', 'updatedAt']);
     expect(idx(db.hwAttempts)).toEqual(['char', 'timestamp']);
-    // v8 added difficulty/batchId lesson indexes for the Network Graph filters
+    // v8/v11: difficulty/batchId (network filters) + sectionId (hierarchy)
     expect(idx(db.lessons)).toContain('difficulty');
     expect(idx(db.lessons)).toContain('batchId');
+    expect(idx(db.lessons)).toContain('sectionId');
   });
 
   it('round-trips v8/v9 rows: curriculum node, lesson relation, chat session, exclusion config', async () => {
     const node: CurriculumNodeRow = {
       id: 'node-1',
       parentId: null,
+      nodeType: 'chapter',
+
       kind: 'chapter',
       title: 'Chapter 1 — Directions',
       track: 'ai-path',
       order: 1,
+
+      number: 1,
       attachLessonIds: ['lt_1'],
       createdAt: 1,
       updatedAt: 2,
@@ -146,6 +161,8 @@ describe('db schema — upgrade creates every layer table (v7 + v8 + v9 + v10)',
       id: 'rel-1',
       fromLessonId: 'lt_1',
       toLessonId: 'lt_2',
+      relation: 'prerequisite',
+
       relationType: 'prerequisite',
       batchId: 'batch-1',
       createdAt: 3,

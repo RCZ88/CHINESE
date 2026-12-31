@@ -31,7 +31,7 @@ export function TabbedExplanationBlock({
     <div className="space-y-2.5">
       {block.title ? <SectionLabel>{block.title}</SectionLabel> : null}
 
-      <div className="rounded-card border border-hairline bg-surface">
+      <div className="glass-card">
         {/* tablist */}
         <div
           role="tablist"

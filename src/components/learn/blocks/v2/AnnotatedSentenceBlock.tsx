@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 import { SpeakerButton } from '@/components/ui/SpeakerButton';
 import type { z } from 'zod';
 import type { annotationSpanSchema, annotatedSentenceBlockSchema } from '@/lib/lessons/v2/schema';
+import { PinyinRuby } from '../../PinyinRuby';
 
 type AnnotatedBlock = z.infer<typeof annotatedSentenceBlockSchema>;
 type Annotation = z.infer<typeof annotationSpanSchema>;
@@ -67,15 +68,15 @@ export function AnnotatedSentenceBlock({ block }: { block: AnnotatedBlock }) {
                   className={cn(annotationToneClass(p.annotation.tone), 'hl-hover')}
                   title={`${p.annotation.label}${p.annotation.note ? ` · ${p.annotation.note}` : ''}`}
                 >
-                  {p.text}
+                  <PinyinRuby text={p.text} />
                 </span>
               ) : (
-                <span key={i}>{p.text}</span>
+                <PinyinRuby key={i} text={p.text} />
               ),
             )}
           </p>
           {block.pinyin ? (
-            <p className="mt-1 block font-mono text-[12px] leading-relaxed text-ink-3">{block.pinyin}</p>
+            <p className="pinyin-line mt-1 block font-mono text-[12px] leading-relaxed text-ink-3">{block.pinyin}</p>
           ) : null}
           {block.translation ? (
             <p className="mt-1 block text-[13px] leading-relaxed text-ink-2">{block.translation}</p>

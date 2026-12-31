@@ -11,6 +11,7 @@ import { Play } from 'lucide-react';
 import { TRACK_LABELS, TRACKS, type Track } from '@/lib/domain/types';
 import { EmptyStateCard } from '@/components/ui/StateCards';
 import { Button } from '@/components/ui/button';
+import { PageMotif } from '@/components/art/PageMotif';
 import { KeyHintsRow } from './ReviewBits';
 import { cn } from '@/lib/utils';
 
@@ -69,16 +70,19 @@ export function SessionIntro({
 
   return (
     <div className="mx-auto w-full max-w-[720px] px-4 py-8 sm:px-6">
-      <article className="focal-frame rounded-card bg-surface p-2">
+      <article className="glass-card p-2">
         <div className="flex flex-col gap-5 rounded-chip border border-hairline p-5 sm:p-6">
-          <div>
-            <div className="seal-label text-cinnabar">Review session</div>
-            <div className="mt-1.5 flex items-baseline gap-3">
-              <span className="font-mono text-[28px] font-medium leading-none text-ink tabular-nums">
-                {due}
-              </span>
-              <span className="text-sm text-ink-2">cards ready · capped at {sessionLength} per session</span>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <div className="seal-label text-cinnabar">Review session · 温故</div>
+              <div className="mt-1.5 flex items-baseline gap-3">
+                <span className="font-mono text-[28px] font-medium leading-none text-ink tabular-nums">
+                  {due}
+                </span>
+                <span className="text-sm text-ink-2">cards ready · capped at {sessionLength} per session</span>
+              </div>
             </div>
+            <PageMotif page="review" size={56} showLabel={false} />
           </div>
 
           <div className="flex flex-wrap gap-2 border-y border-hairline py-3">

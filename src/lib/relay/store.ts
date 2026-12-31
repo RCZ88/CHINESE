@@ -60,6 +60,7 @@ import type { RelayUndoOp } from './contracts';
 import { isRecord } from './contracts';
 import { compressRelayReport, RELAY_REPORT_CAP_DEFAULT } from './report';
 import type { RelayReport } from './contracts';
+import { relType } from '@/lib/curriculum/compat';
 
 // ---------------------------------------------------------------------------
 // Read-op parameter types (derived from the registry — no drift)
@@ -1286,7 +1287,7 @@ export function relayCommitToStagedBundle(commit: RelayCommit): Record<string, u
         break;
       }
       case 'putRelations':
-        for (const r of w.rows) links.push({ fromRef: r.fromLessonId, toRef: r.toLessonId, relationType: r.relationType, note: r.note });
+        for (const r of w.rows) links.push({ fromRef: r.fromLessonId, toRef: r.toLessonId, relation: relType(r), relationType: relType(r), note: r.note });
         break;
       case 'upsertCurriculumNode':
         nodes.push({

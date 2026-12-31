@@ -479,6 +479,8 @@ describe('relay store — pure helpers (filterLessons / graphNeighborhood)', () 
       id,
       fromLessonId: from,
       toLessonId: to,
+      relation: 'prerequisite',
+
       relationType: 'prerequisite',
       createdAt: 1,
     });
@@ -506,6 +508,8 @@ describe('relay store — relayCommitToStagedBundle (MCP bridge artifact)', () =
       id: 'rel_1',
       fromLessonId: 'les_new',
       toLessonId: 'les_old',
+      relation: 'continuation',
+
       relationType: 'continuation',
       note: 'next',
       createdAt: 1,
@@ -558,7 +562,8 @@ describe('relay store — relayCommitToStagedBundle (MCP bridge artifact)', () =
     // legacy-compatible 1:1 mappings
     expect((artifact.create_lessons as Record<string, unknown>[]).length).toBe(1);
     expect((artifact.create_lessons as Record<string, unknown>[])[0]!.refId).toBe('les_new');
-    expect(artifact.link_lessons).toEqual([{ fromRef: 'les_new', toRef: 'les_old', relationType: 'continuation', note: 'next' }]);
+    expect(artifact.link_lessons).toEqual([{ fromRef: 'les_new', toRef: 'les_old', relation: 'continuation',
+ relationType: 'continuation', note: 'next' }]);
     expect(artifact.create_notes_or_groups).toEqual([{ kind: 'note', title: 'T', body: 'B' }]);
     expect(artifact.set_recommended_next).toEqual(['les_new']);
     // unmapped relay-native ops ride along verbatim under the extension

@@ -21,6 +21,10 @@ import type {
   HwCorrectionRow,
   HwAttemptRow,
   RelaySessionRow,
+  KnowledgeEdgeRow,
+  LessonCompletionSummaryRow,
+  PracticeSessionRow,
+  TutorPlanRow,
   LearnerItem,
   LessonGenHistoryRow,
   LessonProgressRow,
@@ -105,6 +109,12 @@ export class HanziLabDB extends Dexie {
   aiRelaySessions!: Table<RelaySessionRow, string>;
   hwAttempts!: Table<HwAttemptRow, string>;
 
+  // V4/V5.8 intelligent-learning-environment tables (db v8; see ladder)
+  knowledgeEdges!: Table<KnowledgeEdgeRow, string>;
+  tutorPlans!: Table<TutorPlanRow, string>;
+  completionSummaries!: Table<LessonCompletionSummaryRow, string>;
+  practiceSessions!: Table<PracticeSessionRow, string>;
+
   // misc
   settings!: Table<AppSettings & { key: string }, string>;
   meta!: Table<MetaRow, string>;
@@ -181,12 +191,19 @@ export class HanziLabDB extends Dexie {
       passageAnalyses: 'id, passageId, updatedAt',
     });
     this.version(8).stores({
-      // v8 (lesson network graph): curriculum tree nodes + typed directed
-      // edges between lessons. Additive — new tables plus new lesson indexes
-      // (difficulty/batchId for the Network Graph filters); no data moves.
-      curriculumNodes: 'id, parentId, kind, track, order',
-      lessonRelations: 'id, fromLessonId, toLessonId, relationType, [fromLessonId+toLessonId]',
-      lessons: 'id, createdAt, source, level, chapterId, kind, difficulty, batchId',
+      // v8 (intelligent learning environment): hierarchical curriculum
+      // (path → track → chapter → section), persistent lesson relationships,
+      // the knowledge graph, tutor request/plan records, structured
+      // completion summaries and targeted practice sessions. Additive — new
+      // tables + new index on lessons.sectionId only; no data moves.
+      curriculumNodes: 'id, nodeType, parentId, track, number, [nodeType+parentId], updatedAt',
+      lessonRelations: 'id, fromLessonId, toLessonId, relation, [fromLessonId+relation], [toLessonId+relation]',
+      knowledgeEdges:
+        'id, fromType, fromKey, toType, toKey, relation, [fromType+fromKey], [toType+toKey], createdAt',
+      tutorPlans: 'id, createdAt, status, intent',
+      completionSummaries: 'lessonId, generatedAt',
+      practiceSessions: 'id, kind, startedAt, completed',
+      lessons: 'id, createdAt, source, level, chapterId, kind, sectionId',
     });
     this.version(9).stores({
       // v9 (autonomous AI orchestration): AI chat session registry (lean
@@ -206,10 +223,31 @@ export class HanziLabDB extends Dexie {
       aiRelaySessions: 'id, updatedAt, status',
       hwAttempts: 'id, char, timestamp',
     });
+    this.version(11).stores({
+      // v11 (V5.9 restoration): the v5.7 lesson-network index set joins the
+      // v5.8 hierarchy indexes — one table serves both lineages (kind/order
+      // aliases for the network graph, relationType alias + composite for the
+      // graph edges, difficulty/batchId lesson filters). Additive only.
+      curriculumNodes: 'id, nodeType, parentId, track, number, [nodeType+parentId], updatedAt, kind, order',
+      lessonRelations:
+        'id, fromLessonId, toLessonId, relation, [fromLessonId+relation], [toLessonId+relation], relationType, [fromLessonId+toLessonId]',
+      lessons: 'id, createdAt, source, level, chapterId, kind, sectionId, difficulty, batchId',
+    });
   }
 }
 
 export const db = typeof window !== 'undefined' ? new HanziLabDB() : (undefined as unknown as HanziLabDB);
+
+/**
+ * Typed lesson patch helper. `Table.update` instantiates Dexie's KeyPaths<T>
+ * mapped type, which is circular for the recursive LessonSectionNode tree
+ * (sections → sections → …). Dexie never needs nested paths here, so this
+ * wrapper widens the table view and keeps every call site fully typed.
+ */
+export async function updateLesson(lessonId: string, changes: Partial<LessonRow>): Promise<number> {
+  const wide = db.lessons as unknown as import('dexie').Table<Record<string, unknown>, string>;
+  return wide.update(lessonId, changes as Record<string, unknown>);
+}
 
 export const DATA_PACKS_VERSION = 'v1';
 
@@ -225,6 +263,7 @@ export async function getSetting(): Promise<AppSettings> {
     sessionLength: 18,
     aiSpendCapUsd: 10,
     fspDesiredRetention: 0.9,
+    motionOn: true, // V5.8 alias of !reducedMotion (kept for zip-import compat)
   };
   if (!row) return defaults;
   const { key: _key, ...rest } = row;

@@ -598,6 +598,12 @@ export type LessonRow = {
   batchId?: string;
   /** v5 (WS2): free-text topology hint the AI may attach (e.g. "branch: shop-talk") */
   networkHint?: string;
+  /** V4/V5.8 (schemaVersion 2): structured sections — when present, the
+   *  renderer presents blocks grouped by section; `blocks` always holds the
+   *  same block objects flattened in order so every V1 consumer keeps working. */
+  sections?: LessonSectionNode[];
+  /** V4/V5.8: the curriculum-section node this lesson is anchored to (db v8). */
+  sectionId?: string;
   objectives: string[];
   prerequisites: string[];
   targetVocab: { word: string; pinyin: string; meaning: string }[];
@@ -673,6 +679,21 @@ export type AppSettings = {
    * per lesson; the explicit tiers mirror the in-lesson segmented control.
    */
   difficultyDefault?: 'auto' | 'foundational' | 'standard' | 'challenging' | 'stretch';
+  /* ---- V5.8 living world & chrome preferences (all optional; additive) ---- */
+  /** V5.8 alias of reducedMotion (migrated once by the shell; kept for zip compat). */
+  motionOn?: boolean;
+  /** Review: show pinyin on the card FRONT before reveal (default OFF). */
+  frontPinyin?: boolean;
+  /** Highlight-to-dictionary: auto-open the Side Dictionary on selection. */
+  autoSideDict?: boolean;
+  /** Pinned shortcuts bar route ids (persisted, wing-route editable). */
+  pinnedRoutes?: string[];
+  /** Spotlight tour completed at least once. */
+  tourDone?: boolean;
+  /** Lessons/reader: default master pinyin visibility for new sessions. */
+  pinyinDefault?: boolean;
+  /** V4: learner preferences steering AI teaching behaviour (optional). */
+  tutor?: TutorPreferences;
   sessionLength: number;
   aiSpendCapUsd: number;
   aiProviderBaseUrl?: string;
@@ -1088,14 +1109,26 @@ export type CurriculumNodeKind = 'path' | 'track' | 'chapter' | 'section' | 'mil
 
 export type CurriculumNodeRow = {
   id: string;
-  parentId?: string | null;
-  kind: CurriculumNodeKind;
-  title: string;
-  /** track label for grouping/zoning in the network view (e.g. "hsk3", "ai-path") */
+  /** V4/V5.8 canonical type — the [nodeType+parentId] index key (db v8/v11) */
+  nodeType: CurriculumNodeType;
+  /** null only for path nodes */
+  parentId: string | null;
+  /** legacy track key mirrored for chapters (hsk3, grammar-structures…) */
   track?: string;
-  /** order within the parent node */
+  /** V4/V5.8 order within the parent */
+  number: number;
+  title: string;
+  summary?: string;
+  objectives?: string[];
+  wordCount?: number;
+  /** static curriculum / user-created / AI-generated — distinguishable origins */
+  origin?: 'catalogue' | 'user' | 'ai';
+  /* ---- v5.7 network-graph fields (lineage-1; optional aliases) ---- */
+  /** v5.7 vocabulary (superset: milestone/branch). Writers mirror nodeType. */
+  kind?: CurriculumNodeKind;
+  /** v5.7 order alias (mirror of number) */
   order?: number;
-  /** lessons attached directly to this node */
+  /** lessons attached directly to this node (v5.7 network graph) */
   attachLessonIds?: string[];
   createdAt: number;
   updatedAt: number;
@@ -1103,12 +1136,23 @@ export type CurriculumNodeRow = {
 
 /** Directed edge kinds between lessons (AI-authored network topology). */
 export const LESSON_RELATION_TYPES = [
+  // v5.7 network lineage
   'prerequisite',
   'continuation',
   'deepens',
   'contrasts',
   'branch',
   'related',
+  // V4/V5.8 relay + knowledge lineage
+  'builds-on',
+  'continues',
+  'contrasts-with',
+  'explains',
+  'uses-vocabulary',
+  'teaches-grammar',
+  'example-of',
+  'related-to',
+  'review-of',
 ] as const;
 export type LessonRelationType = (typeof LESSON_RELATION_TYPES)[number];
 
@@ -1119,16 +1163,30 @@ export const LESSON_RELATION_LABELS: Record<LessonRelationType, string> = {
   contrasts: 'Contrasts',
   branch: 'Branches to',
   related: 'Related',
+  'builds-on': 'Builds on',
+  continues: 'Continues',
+  'contrasts-with': 'Contrasts with',
+  explains: 'Explains',
+  'uses-vocabulary': 'Uses vocabulary',
+  'teaches-grammar': 'Teaches grammar',
+  'example-of': 'Example of',
+  'related-to': 'Related to',
+  'review-of': 'Review of',
 };
 
 export type LessonRelationRow = {
   id: string;
   fromLessonId: string;
   toLessonId: string;
-  relationType: LessonRelationType;
-  /** the autonomous bundle that created this edge (undo grouping) */
-  batchId?: string;
+  /** V4/V5.8 canonical relation field (index [fromLessonId+relation]) */
+  relation: LessonRelationType;
+  /** v5.7 alias (index [fromLessonId+toLessonId]); writers mirror `relation` */
+  relationType?: LessonRelationType;
   note?: string;
+  /** how the edge was created */
+  origin?: 'ai' | 'manual' | 'system';
+  /** the autonomous bundle that created this edge (v5.7 undo grouping) */
+  batchId?: string;
   createdAt: number;
 };
 
@@ -1184,3 +1242,144 @@ export type ExclusionConfig = {
 export const EXCLUSION_CONFIG_KEY = 'do-not-reteach';
 
 export type ExclusionConfigRow = ExclusionConfig & { key: string };
+
+// ---------------------------------------------------------------------------
+// V4/V5.8 lineage types (knowledge graph, tutor plans, curriculum
+// hierarchy, practice sessions, structured lesson sections)
+// ---------------------------------------------------------------------------
+
+export type CurriculumNodeType = 'path' | 'track' | 'chapter' | 'section';
+
+export type KnowledgeEntityType = 'character' | 'word' | 'grammar' | 'lesson' | 'chapter' | 'section';
+
+export type KnowledgeEntityRef = {
+  type: KnowledgeEntityType;
+  key: string;
+};
+
+export type KnowledgeEdgeRow = {
+  id: string; // uuid
+  fromType: KnowledgeEntityType;
+  fromKey: string;
+  toType: KnowledgeEntityType;
+  toKey: string;
+  relation: string;
+  note?: string;
+  origin: 'ai' | 'manual' | 'system';
+  createdAt: number;
+};
+
+export type TutorPlanStatus =
+  | 'interpreted'
+  | 'answered'
+  | 'saved-lesson'
+  | 'saved-note'
+  | 'saved-practice'
+  | 'discarded'
+  | 'error';
+
+
+export type TutorPlanRow = {
+  id: string; // uuid
+  requestText: string;
+  intent: string;
+  teachingMode?: string;
+  /** validated TutorPlan JSON (lib/planner/types.ts) */
+  plan: unknown;
+  status: TutorPlanStatus;
+  /** what the plan produced, once materialized */
+  responseRef?: { kind: 'lesson' | 'note' | 'practice' | 'knowledge'; id: string };
+  createdAt: number;
+  updatedAt: number;
+};
+
+export type LessonCompletionSummaryRow = {
+  /** == lessonId (one summary per lesson, upserted) */
+  lessonId: string;
+  lessonTitle: string;
+  generatedAt: number;
+  conceptsIntroduced: string[];
+  wordsEncountered: string[];
+  wordsDemonstrated: string[];
+  structuresPractised: string[];
+  exerciseStats: {
+    total: number;
+    correct: number;
+    byDimension: Record<string, { total: number; correct: number }>;
+  };
+  errors: {
+    exerciseId: string;
+    prompt: string;
+    response: string;
+    expected: string;
+    kind: string;
+  }[];
+  unresolved?: string[];
+  recommendedNextSteps: string[];
+  /** one-paragraph narrative for compact packets */
+  narrative: string;
+};
+
+export type PracticeKind =
+  | 'weak-vocab'
+  | 'mistakes'
+  | 'tones'
+  | 'grammar'
+  | 'mixed-review'
+  | 'production'
+  | 'listening'
+  | 'reading'
+  | 'handwriting';
+
+
+export type PracticeSessionRow = {
+  id: string; // uuid
+  kind: PracticeKind;
+  title: string;
+  config: {
+    length: number;
+    /** learner-item / structure keys this session focuses on */
+    focusKeys?: string[];
+    dimension?: string;
+    track?: string;
+    lessonId?: string;
+  };
+  results: {
+    itemId?: string;
+    key?: string;
+    exerciseId?: string;
+    correct: boolean;
+    at: number;
+    dimension?: string;
+  }[];
+  startedAt: number;
+  endedAt?: number;
+  completed: boolean;
+  /** where this practice was launched from */
+  origin?: { kind: 'inspector' | 'tutor' | 'review' | 'curriculum'; key?: string };
+};
+
+export interface LessonSectionNode {
+  id: string;
+  title?: string;
+  summary?: string;
+  blocks: LessonBlock[];
+  /** nested subsections (max depth 3, enforced by the V2 schema) */
+  sections?: LessonSectionNode[];
+}
+
+export type TutorPreferences = {
+  explanationLanguage: 'en' | 'zh' | 'mixed';
+  /** 0 = English explanations dominate, 1 = Chinese explanations dominate */
+  chineseToEnglishRatio: number;
+  pinyinVisibility: 'always' | 'new-only' | 'hover' | 'never';
+  /** show character-component breakdowns by default */
+  charBreakdown: boolean;
+  newVocabDensity: 'low' | 'medium' | 'high';
+  exerciseDifficulty: 'gentle' | 'balanced' | 'challenging';
+  exampleDomain: 'everyday' | 'technical' | 'mixed';
+  explanationDepth: 'concise' | 'standard' | 'deep';
+  pronunciationEmphasis: boolean;
+  responseLength: 'short' | 'medium' | 'long';
+  preferredModalities: string[];
+};

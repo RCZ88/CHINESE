@@ -46,6 +46,20 @@ export type ExerciseResultHandler = (
 
 type Chip = { uid: string; text: string };
 
+/** Visible length of a free-writing draft (code points, trimmed) — V5.8 ui-audit. */
+export function freeWritingCharCount(text: string): number {
+  return [...text.trim()].length;
+}
+
+/**
+ * Free-writing submit gating: Submit stays disabled (with an explaining
+ * title) until the trimmed draft meets the exercise minimum — grading marks
+ * shorter answers wrong on length, so the rule must be visible BEFORE submit.
+ */
+export function freeWritingSubmitReady(text: string, minChars: number): boolean {
+  return freeWritingCharCount(text) >= minChars;
+}
+
 function shuffle<T>(arr: T[]): T[] {
   const out = [...arr];
   for (let i = out.length - 1; i > 0; i--) {
@@ -688,14 +702,14 @@ export function ExerciseRunner({
           />
           <div className="flex flex-wrap items-center gap-3">
             <span className="font-mono text-[11px] text-ink-3">
-              {[...(displayText.trim())].length}/{ex.minChars} chars (minimum)
+              {freeWritingCharCount(displayText)}/{ex.minChars} chars (minimum)
             </span>
             {!done ? (
               <Button
                 variant="primary"
                 size="sm"
                 onClick={() => submit(displayText)}
-                disabled={[...(displayText.trim())].length < ex.minChars}
+                disabled={!freeWritingSubmitReady(displayText, ex.minChars)}
                 title={
                   [...(displayText.trim())].length < ex.minChars
                     ? `Write at least ${ex.minChars} characters before submitting — grading marks shorter answers wrong on length.`
@@ -845,7 +859,7 @@ export function ExerciseRunner({
       {done && submitted ? (
         <div
           className={cn(
-            'sheet-tactile rounded-card border px-3 py-3',
+            'seal-press sheet-tactile rounded-card border px-3 py-3',
             submitted.correct ? 'border-jade/40 bg-jade-soft' : 'border-cinnabar/40 bg-cinnabar-soft',
           )}
           role="status"

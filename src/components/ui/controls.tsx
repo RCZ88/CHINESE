@@ -78,31 +78,80 @@ export function Toggle({
   );
 }
 
-/** Segmented control (pinyin modes, search modes). */
+/** Shared sliding-thumb geometry (V5.6). Both the Segmented primitive and the
+ *  AppShell variant control mount an absolutely-positioned .seg-thumb that
+ *  glides to `[data-seg-btn]:nth(activeIndex)`. SSR/hydration renders no
+ *  thumb until the first layout effect — graceful text-only fallback. */
+export function useSegThumb(activeIndex: number) {
+  const containerRef = React.useRef<HTMLDivElement | null>(null);
+  const [thumb, setThumb] = React.useState<{ x: number; w: number } | null>(null);
+
+  const measure = React.useCallback(() => {
+    const root = containerRef.current;
+    if (!root) return;
+    const btn = root.querySelectorAll<HTMLButtonElement>('[data-seg-btn]')[activeIndex];
+    setThumb(btn ? { x: btn.offsetLeft, w: btn.offsetWidth } : null);
+  }, [activeIndex]);
+
+  React.useLayoutEffect(() => {
+    measure();
+  }, [measure]);
+
+  React.useEffect(() => {
+    const root = containerRef.current;
+    if (!root || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => measure());
+    ro.observe(root);
+    return () => ro.disconnect();
+  }, [measure]);
+
+  return { containerRef, thumb };
+}
+
+/** Segmented control (pinyin modes, search modes) — with the V5.6 sliding
+ *  ink thumb: an absolutely-positioned well glides between options instead
+ *  of cross-fading per-button backgrounds. Measured via refs on layout and
+ *  resize; SSR renders the fallback (text-only active state) until hydration. */
 export function Segmented<T extends string>({
   value,
   options,
   onChange,
   size = 'md',
   className,
+  ...rest
 }: {
   value: T;
   options: { value: T; label: React.ReactNode; title?: string }[];
   onChange: (v: T) => void;
   size?: 'sm' | 'md';
   className?: string;
-}) {
+} & Omit<React.HTMLAttributes<HTMLDivElement>, 'onChange' | 'children'>) {
+  const activeIndex = options.findIndex((o) => o.value === value);
+  const { containerRef, thumb } = useSegThumb(activeIndex);
+
   return (
-    <div className={cn('inline-flex rounded-card border border-hairline bg-subtle p-0.5', className)}>
-      {options.map((o) => (
+    <div
+      ref={containerRef}
+      className={cn('relative inline-flex rounded-card border border-hairline bg-subtle p-0.5', className)}
+      {...rest}
+    >
+      {thumb ? (
+        <span
+          className="seg-thumb"
+          style={{ transform: `translateX(${thumb.x}px)`, width: thumb.w }}
+          aria-hidden
+        />
+      ) : null}
+      {options.map((o, i) => (
         <button
           key={o.value}
+          data-seg-btn
           title={o.title}
           onClick={() => onChange(o.value)}
           className={cn(
-            'rounded-[3px] font-medium transition-colors duration-100',
+            'relative z-[1] rounded-[3px] font-medium transition-colors duration-100',
             size === 'md' ? 'h-7 px-2.5 text-xs' : 'h-6 px-2 text-[11px]',
-            value === o.value ? 'bg-surface text-ink shadow-none border border-hairline' : 'text-ink-3 hover:text-ink-2',
+            i === activeIndex ? 'text-ink' : 'text-ink-3 hover:text-ink-2',
           )}
         >
           {o.label}

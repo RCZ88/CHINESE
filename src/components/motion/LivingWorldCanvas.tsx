@@ -139,6 +139,8 @@ function createWorldState(): WorldState {
     { x: 0.68, y: 0.91, vx: -0.026, vy: -0.003, phase: 2.2, size: 0.88, color: 'sumi' },
     { x: 0.48, y: 0.85, vx: 0.024, vy: 0.004, phase: 4.1, size: 0.82, color: 'gold' },
     { x: 0.84, y: 0.87, vx: -0.022, vy: -0.002, phase: 1.1, size: 0.7, color: 'vermilion' },
+    { x: 0.33, y: 0.93, vx: 0.028, vy: 0.002, phase: 3.3, size: 0.78, color: 'gold' },
+    { x: 0.58, y: 0.95, vx: -0.025, vy: 0.003, phase: 5.2, size: 0.72, color: 'sumi' },
   ];
   const cranes: Crane[] = [
     { x: 0.14, y: 0.16, vx: 0.01, phase: 0.0, scale: 0.85 },
@@ -437,44 +439,157 @@ export function LivingWorldCanvas() {
     }
 
     function drawKoi() {
+      // A TRUE koi silhouette: an undulating fish body (nose → shoulder →
+      // tail base) drawn as ONE smooth closed outline over a travelling-wave
+      // spine, with a forked flowing tail, fluttering pectoral fins, a dorsal
+      // fin, kohaku patches clipped to the body, and an eye. Never a chain of
+      // beads — each joint only STEERS the spine it belongs to.
       for (let i = 0; i < kois.length; i++) {
         const k = kois[i];
         const cx = k.x * W;
         const cy = k.y * H;
         const ang = Math.atan2(k.vy * H, k.vx * W);
-        const col =
+        const s = k.size * 1.3;
+        const night = palette.night;
+        const patch =
           k.color === 'vermilion'
             ? palette.koiVermilion
             : k.color === 'gold'
               ? palette.koiGold
               : palette.koiSumi;
+        // platinum-white koi body that reads on both polarities
+        const body = night ? 'rgba(244, 238, 226, 0.9)' : 'rgba(250, 247, 240, 0.86)';
+        const ink = night ? 'rgba(18, 16, 15, 0.5)' : 'rgba(26, 29, 33, 0.38)';
+
         ctx.save();
         ctx.translate(cx, cy);
         ctx.rotate(ang);
-        // multi-segment spine — each joint wags with a travelling phase lag
-        ctx.fillStyle = col;
-        for (let j = 0; j < KOI_SPINE; j++) {
-          const wag = Math.sin(st.time * 6 + k.phase - j * 0.55) * (j * 0.8);
-          const r = Math.max(1.2, (7 - j * 0.6) * k.size);
-          ctx.beginPath();
-          ctx.arc(-j * 4.3 * k.size, wag, r, 0, Math.PI * 2);
-          ctx.fill();
+        if (night) {
+          // the VLM audit asked for a soft lantern glow so night koi stay visible
+          ctx.shadowColor = 'rgba(226, 179, 90, 0.3)';
+          ctx.shadowBlur = 9 * s;
         }
-        // fluttering pectoral fins at the head joint
-        const fin = Math.sin(st.time * 5 + k.phase) * 0.35;
-        ctx.strokeStyle = col;
-        ctx.lineWidth = 1.2 * k.size;
+
+        // ---- undulating spine (t = 0 head → 1 tail base) --------------------
+        const N = 6;
+        const spine: { x: number; y: number }[] = [];
+        for (let j = 0; j <= N; j++) {
+          const t = j / N;
+          const x = (9 - 26 * t) * s;
+          const y = Math.sin(st.time * 6 + k.phase - t * 2.6) * 3.4 * s * t * t;
+          spine.push({ x, y });
+        }
+        // body half-width profile — nose 2.8s → shoulder 6.6s → tail base 0.8s
+        const hw = (t: number) => {
+          if (t < 0.3) return s * (2.8 + 3.8 * Math.sin((t / 0.3) * Math.PI * 0.5));
+          const c = Math.cos(((t - 0.3) / 0.7) * Math.PI * 0.5);
+          return s * (6.6 * Math.pow(c, 1.6) + 0.8);
+        };
+        // smooth outline samples (top edge → nose → bottom edge)
+        const SAMPLES = 26;
+        const outline: { x: number; y: number }[] = [];
+        const lerp = (a: number, b: number, u: number) => a + (b - a) * u;
+        const spineAt = (t: number) => {
+          const f = t * N;
+          const j = Math.min(N - 1, Math.floor(f));
+          const u = f - j;
+          return { x: lerp(spine[j].x, spine[j + 1].x, u), y: lerp(spine[j].y, spine[j + 1].y, u) };
+        };
+        for (let i2 = 0; i2 <= SAMPLES; i2++) {
+          const t = i2 / SAMPLES;
+          const pnt = spineAt(t);
+          outline.push({ x: pnt.x, y: pnt.y - hw(t) });
+        }
+        for (let i2 = SAMPLES; i2 >= 0; i2--) {
+          const t = i2 / SAMPLES;
+          const pnt = spineAt(t);
+          outline.push({ x: pnt.x, y: pnt.y + hw(t) });
+        }
+
+        // ---- forked flowing tail --------------------------------------------
+        const tail = spine[N];
+        const wag = Math.sin(st.time * 6 + k.phase - 3.0);
+        const tailLobe = (dir: number) => {
+          ctx.beginPath();
+          ctx.moveTo(tail.x + 1.5 * s, tail.y);
+          ctx.quadraticCurveTo(
+            tail.x - 8 * s,
+            tail.y + wag * 2.0 * s + dir * 1.4 * s,
+            tail.x - 15 * s,
+            tail.y + wag * 3.4 * s + dir * 5.2 * s,
+          );
+          ctx.quadraticCurveTo(
+            tail.x - 7.5 * s,
+            tail.y + wag * 1.0 * s + dir * 0.4 * s,
+            tail.x + 1.5 * s,
+            tail.y + dir * 0.2 * s,
+          );
+          ctx.closePath();
+          ctx.fill();
+        };
+        ctx.fillStyle = night ? 'rgba(238, 230, 214, 0.8)' : 'rgba(246, 242, 232, 0.75)';
+        tailLobe(1);
+        tailLobe(-1);
+
+        // ---- body: one smooth closed path -----------------------------------
+        const bodyPath = new Path2D();
+        bodyPath.moveTo(outline[0].x, outline[0].y);
+        for (let i2 = 1; i2 < outline.length; i2++) bodyPath.lineTo(outline[i2].x, outline[i2].y);
+        bodyPath.closePath();
+        ctx.fillStyle = body;
+        ctx.fill(bodyPath);
+
+        // kohaku patches clipped inside the body
+        ctx.save();
+        ctx.clip(bodyPath);
+        const p1 = spineAt(0.18);
+        const p2 = spineAt(0.5);
+        ctx.fillStyle = patch;
         ctx.beginPath();
-        ctx.moveTo(-2 * k.size, 3 * k.size);
-        ctx.quadraticCurveTo(-7 * k.size, (9 + fin * 4) * k.size, -13 * k.size, (10 + fin * 4) * k.size);
-        ctx.moveTo(-2 * k.size, -3 * k.size);
-        ctx.quadraticCurveTo(-7 * k.size, -(9 + fin * 4) * k.size, -13 * k.size, -(10 + fin * 4) * k.size);
-        ctx.stroke();
-        // eye
-        ctx.beginPath();
-        ctx.arc(5.2 * k.size, -1.5 * k.size, Math.max(0.7, 0.9 * k.size), 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(20, 16, 16, 0.8)';
+        ctx.ellipse(p1.x + 1.2 * s, p1.y - 1.0 * s, 5.2 * s, 3.6 * s, -0.28, 0, Math.PI * 2);
         ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(p2.x, p2.y + 2.2 * s, 3.4 * s, 2.4 * s, 0.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // calligraphic ink outline — the hand-drawn hairline
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 0.9 * s;
+        ctx.stroke(bodyPath);
+
+        // ---- fins -------------------------------------------------------------
+        const fin = Math.sin(st.time * 5 + k.phase) * 0.35;
+        // pectorals (behind the head, fluttering)
+        const ph = spineAt(0.12);
+        ctx.strokeStyle = night ? 'rgba(238, 230, 214, 0.85)' : 'rgba(246, 242, 232, 0.8)';
+        ctx.lineWidth = 1.3 * s;
+        for (const dir of [1, -1]) {
+          ctx.beginPath();
+          ctx.moveTo(ph.x, ph.y + dir * hw(0.12) * 0.8);
+          ctx.quadraticCurveTo(
+            ph.x - 5 * s,
+            ph.y + dir * (10 + fin * 4) * s,
+            ph.x - 12 * s,
+            ph.y + dir * (11 + fin * 5) * s,
+          );
+          ctx.stroke();
+        }
+        // dorsal (top mid-body, swaying)
+        const dm = spineAt(0.42);
+        ctx.fillStyle = night ? 'rgba(238, 230, 214, 0.66)' : 'rgba(246, 242, 232, 0.6)';
+        ctx.beginPath();
+        ctx.moveTo(dm.x - 3.4 * s, dm.y - hw(0.42) * 0.9);
+        ctx.quadraticCurveTo(dm.x - 0.6 * s, dm.y - hw(0.42) - 4.4 * s + fin * s, dm.x + 3.6 * s, dm.y - hw(0.42) * 0.9);
+        ctx.closePath();
+        ctx.fill();
+
+        // ---- eye ---------------------------------------------------------------
+        ctx.beginPath();
+        ctx.arc(spineAt(0.05).x + 0.4 * s, spineAt(0.05).y - 1.2 * s, Math.max(0.7, 0.95 * s), 0, Math.PI * 2);
+        ctx.fillStyle = night ? 'rgba(12, 10, 10, 0.9)' : 'rgba(20, 16, 16, 0.8)';
+        ctx.fill();
+
         ctx.restore();
       }
     }

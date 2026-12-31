@@ -54,7 +54,7 @@ export function Toaster() {
           key={t.id}
           onClick={() => dismiss(t.id)}
           className={cn(
-            'drawer-enter rounded-card border px-3.5 py-2.5 text-left text-[13px] leading-snug',
+            'toast-rise drawer-enter rounded-card border px-3.5 py-2.5 text-left text-[13px] leading-snug',
             toneClasses[t.tone],
           )}
         >

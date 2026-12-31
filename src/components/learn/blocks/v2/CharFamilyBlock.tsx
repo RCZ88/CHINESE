@@ -27,7 +27,7 @@ export function CharFamilyBlock({ block }: { block: FamilyBlock }) {
         {block.family.map((member, i) => (
           <div
             key={i}
-            className="sheet-tactile rounded-card border border-hairline bg-surface p-3"
+            className="glass-card p-3"
           >
             <div className="flex items-start gap-2">
               <div className="min-w-0 flex-1">

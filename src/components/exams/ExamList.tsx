@@ -52,7 +52,7 @@ export function ExamList() {
       <SectionLabel>Exam runs · {runs.length}</SectionLabel>
       {runs.length === 0 ? (
         <div className="mt-2">
-          <EmptyStateCard title="No exams yet">
+          <EmptyStateCard title="No exams yet" motif="seal">
             <p>
               Compose your first self-proctored exam above. Local blueprints appear here instantly; AI-generated drafts appear once you
               approve their changeset in the Bridge drawer.
